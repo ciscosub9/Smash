@@ -25,10 +25,14 @@ targets:
     platform: iOS
     sources:
       - path: Smash
+      - path: Shared
       # Privacy manifest (also picked up automatically by XcodeGen, listed
       # explicitly so the resource bundle membership is obvious).
       - path: Smash/Resources/PrivacyInfo.xcprivacy
         buildPhase: resources
+    dependencies:
+      - target: SmashWidget
+        embed: true
     # Entitlements are referenced per-configuration in settings below so the
     # DeviceQA build can drop iCloud/Push. Files live in Smash/.
     settings:
@@ -39,8 +43,8 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
-        MARKETING_VERSION: "1.0.0"   # Version shown in the App Store and Profile card
-        CURRENT_PROJECT_VERSION: "1" # Increment for every App Store upload
+        MARKETING_VERSION: "1.0.1"   # Version shown in the App Store and Profile card
+        CURRENT_PROJECT_VERSION: "3" # Increment for every App Store upload
         # NO = no non-exempt encryption. Password-protected backups use Apple's
         # AES-GCM and are treated as mass-market exempt; confirm this answer in
         # App Store Connect at submission time.
@@ -67,11 +71,43 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
 
+  SmashWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widget
+      - path: Shared
+      # Semantic colours are shared with the app so Light/Dark stays identical.
+      - path: Smash/Design/SmashColor.swift
+      # The widget reads the shared snapshot with UserDefaults too, so it
+      # needs its own required-reason declaration in its own binary.
+      - path: Widget/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.smashapp.smash.widget
+        INFOPLIST_FILE: Widget/Info.plist
+        MARKETING_VERSION: "1.0.1"
+        CURRENT_PROJECT_VERSION: "3"
+        CODE_SIGN_ENTITLEMENTS: Widget/SmashWidget.entitlements
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: 9W72Z7KZKN
+        SWIFT_VERSION: "6.0"
+        SWIFT_APPROACHABLE_CONCURRENCY: YES
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+      configs:
+        DeviceQA:
+          PRODUCT_BUNDLE_IDENTIFIER: com.ciscosub9.smash.qa.widget
+          CODE_SIGN_ENTITLEMENTS: Widget/SmashWidgetDeviceQA.entitlements
+
 schemes:
   Smash:
     build:
       targets:
         Smash: all
+        SmashWidget: all
         SmashTests: [test]
     run:
       config: Debug
@@ -90,6 +126,7 @@ schemes:
     build:
       targets:
         Smash: all
+        SmashWidget: all
     run:
       config: DeviceQA
       commandLineArguments:

@@ -1,4 +1,4 @@
-// Generates the "Smash premium" icon (1024x1024) with CoreGraphics.
+// Generates the Smash icon (1024x1024) with CoreGraphics.
 // Run: swift Scripts/make_icon_v6.swift <output.png>
 //
 // Developed from the user's own design: real-shuttle silhouette (V-notched

@@ -16,13 +16,27 @@ enum AppFormat {
 
     /// "Nov 16, 2026, 6:30 PM" — or "18:30" in 24-hour mode.
     static func dateTime(_ date: Date) -> String {
-        dateTimeFormatters[TimePreference.format]!.string(from: date)
+        (dateTimeFormatters[TimePreference.format] ?? Self.defaultDateTimeFormatter).string(from: date)
     }
 
     /// Time portion only, following the player's clock preference.
     static func time(_ date: Date) -> String {
-        timeFormatters[TimePreference.format]!.string(from: date)
+        (timeFormatters[TimePreference.format] ?? Self.defaultTimeFormatter).string(from: date)
     }
+
+    private static let defaultDateTimeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "MMM d, y, h:mm a"
+        return formatter
+    }()
+
+    private static let defaultTimeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "h:mm a"
+        return formatter
+    }()
 
     private static let formatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -101,25 +115,52 @@ struct DurationPicker: View {
 
 // MARK: - Date + time entry
 //
+/// Shared clock math for the date/time and time-only wheels. Keeping it in one
+/// value means a fix can't land in one picker and miss the other.
+private struct TimeClock {
+    let date: Date
+    let calendar: Calendar
+    let is24Hour: Bool
+
+    var hour: Int { calendar.component(.hour, from: date) }
+    var minute: Int { calendar.component(.minute, from: date) }
+    var isPM: Bool { hour >= 12 }
+    var displayHour: Int {
+        guard !is24Hour else { return hour }
+        let base = hour % 12
+        return base == 0 ? 12 : base
+    }
+    var hourRange: Range<Int> { is24Hour ? 0..<24 : 1..<13 }
+
+    func replacing(hour shown: Int? = nil, minute: Int? = nil, period: Int? = nil) -> Date {
+        var parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        if let shown { parts.hour = is24Hour ? shown : (shown % 12) + (isPM ? 12 : 0) }
+        if let minute { parts.minute = minute }
+        if let period { parts.hour = (hour % 12) + (period == 1 ? 12 : 0) }
+        return calendar.date(from: parts) ?? date
+    }
+}
+
+private func is24HourFormat(_ raw: String) -> Bool {
+    (TimePreference.Format(rawValue: raw) ?? .twelveHour) == .twentyFourHour
+}
+
 /// One control for "when". The AM/PM wheel exists only in 12-hour mode; in
 /// 24-hour mode hours run 0–23 and no AM/PM is shown anywhere.
 struct DateTimeEntry: View {
     @Binding var date: Date
     @AppStorage(TimePreference.storageKey) private var timeFormatRaw = TimePreference.Format.twelveHour.rawValue
 
-    private var is24Hour: Bool {
-        (TimePreference.Format(rawValue: timeFormatRaw) ?? .twelveHour) == .twentyFourHour
-    }
     private var calendar: Calendar { .current }
-    private var hour: Int { calendar.component(.hour, from: date) }
-    private var minute: Int { calendar.component(.minute, from: date) }
-    private var isPM: Bool { hour >= 12 }
-    private var displayHour: Int {
-        guard !is24Hour else { return hour }
-        let base = hour % 12
-        return base == 0 ? 12 : base
+    private var clock: TimeClock {
+        TimeClock(date: date, calendar: calendar, is24Hour: is24HourFormat(timeFormatRaw))
     }
-    private var hourRange: Range<Int> { is24Hour ? 0..<24 : 1..<13 }
+    private var is24Hour: Bool { clock.is24Hour }
+    private var hour: Int { clock.hour }
+    private var minute: Int { clock.minute }
+    private var isPM: Bool { clock.isPM }
+    private var displayHour: Int { clock.displayHour }
+    private var hourRange: Range<Int> { clock.hourRange }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -169,28 +210,18 @@ struct DateTimeEntry: View {
                 var parts = calendar.dateComponents([.year, .month, .day], from: newDate)
                 parts.hour = hour
                 parts.minute = minute
-                date = calendar.date(from: parts) ?? newDate
+                date = capped(calendar.date(from: parts) ?? newDate)
             }
         )
     }
 
-    private func setHour(_ shown: Int) {
-        var parts = calendar.dateComponents([.year, .month, .day, .minute], from: date)
-        parts.hour = is24Hour ? shown : (shown % 12) + (isPM ? 12 : 0)
-        date = calendar.date(from: parts) ?? date
-    }
+    private func setHour(_ shown: Int) { date = capped(clock.replacing(hour: shown)) }
 
-    private func setMinute(_ value: Int) {
-        var parts = calendar.dateComponents([.year, .month, .day, .hour], from: date)
-        parts.minute = value
-        date = calendar.date(from: parts) ?? date
-    }
+    private func setMinute(_ value: Int) { date = capped(clock.replacing(minute: value)) }
 
-    private func setPeriod(_ value: Int) {
-        var parts = calendar.dateComponents([.year, .month, .day, .minute], from: date)
-        parts.hour = (hour % 12) + (value == 1 ? 12 : 0)
-        date = calendar.date(from: parts) ?? date
-    }
+    private func setPeriod(_ value: Int) { date = capped(clock.replacing(period: value)) }
+
+    private func capped(_ value: Date) -> Date { min(value, Date.now) }
 }
 
 // MARK: - Start time
@@ -201,19 +232,16 @@ struct StartTimePicker: View {
     @Binding var time: Date
     @AppStorage(TimePreference.storageKey) private var timeFormatRaw = TimePreference.Format.twelveHour.rawValue
 
-    private var is24Hour: Bool {
-        (TimePreference.Format(rawValue: timeFormatRaw) ?? .twelveHour) == .twentyFourHour
-    }
     private var calendar: Calendar { .current }
-    private var hour: Int { calendar.component(.hour, from: time) }
-    private var minute: Int { calendar.component(.minute, from: time) }
-    private var isPM: Bool { hour >= 12 }
-    private var displayHour: Int {
-        guard !is24Hour else { return hour }
-        let base = hour % 12
-        return base == 0 ? 12 : base
+    private var clock: TimeClock {
+        TimeClock(date: time, calendar: calendar, is24Hour: is24HourFormat(timeFormatRaw))
     }
-    private var hourRange: Range<Int> { is24Hour ? 0..<24 : 1..<13 }
+    private var is24Hour: Bool { clock.is24Hour }
+    private var hour: Int { clock.hour }
+    private var minute: Int { clock.minute }
+    private var isPM: Bool { clock.isPM }
+    private var displayHour: Int { clock.displayHour }
+    private var hourRange: Range<Int> { clock.hourRange }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -252,30 +280,64 @@ struct StartTimePicker: View {
         .accessibilityElement(children: .contain)
     }
 
-    private func setHour(_ shown: Int) {
-        var parts = calendar.dateComponents([.year, .month, .day, .minute], from: time)
-        parts.hour = is24Hour ? shown : (shown % 12) + (isPM ? 12 : 0)
-        time = calendar.date(from: parts) ?? time
-    }
+    private func setHour(_ shown: Int) { time = capped(clock.replacing(hour: shown)) }
 
-    private func setMinute(_ value: Int) {
-        var parts = calendar.dateComponents([.year, .month, .day, .hour], from: time)
-        parts.minute = value
-        time = calendar.date(from: parts) ?? time
-    }
+    private func setMinute(_ value: Int) { time = capped(clock.replacing(minute: value)) }
 
-    private func setPeriod(_ value: Int) {
-        var parts = calendar.dateComponents([.year, .month, .day, .minute], from: time)
-        parts.hour = (hour % 12) + (value == 1 ? 12 : 0)
-        time = calendar.date(from: parts) ?? time
+    private func setPeriod(_ value: Int) { time = capped(clock.replacing(period: value)) }
+
+    /// A time later today can't be saved, so the wheels stop at now instead of
+    /// showing a choice Save will refuse.
+    private func capped(_ value: Date) -> Date { min(value, Date.now) }
+}
+
+/// Date, start time and duration in a single grouped-form row. Keeping them in
+/// one view means the form doesn't draw separator lines between the controls.
+struct SessionTimingFields: View {
+    @Binding var day: Date
+    @Binding var startTime: Date
+    @Binding var durationMinutes: Int
+
+    /// One body-text line of empty space between Date and Start time.
+    @ScaledMetric(relativeTo: .body) private var lineGap: CGFloat = 22
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            DatePicker("Date", selection: $day, in: ...Date.now, displayedComponents: .date)
+
+            Spacer(minLength: 0)
+                .frame(height: lineGap)
+
+            HStack {
+                Text("Start time")
+                Spacer()
+                Text(AppFormat.time(startTime))
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            StartTimePicker(time: Binding(
+                get: { startTime },
+                set: { startTime = min($0, Date.now) }
+            ))
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Duration")
+                    Spacer()
+                    Text(AppFormat.duration(minutes: durationMinutes))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                DurationPicker(totalMinutes: $durationMinutes)
+            }
+        }
     }
 }
 
 // MARK: - Press feedback
 //
-// apple-design skill: feedback must land on press-down, never on release,
-// and the spring is critically damped — a card press isn't a momentum
-// gesture, so no bounce.
+// Feedback lands on press-down; the spring is critically damped so a card
+// press doesn't bounce.
 
 struct PressableStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -498,8 +560,11 @@ struct MatchRow: View {
     }
 
     private var games: [GameScore] {
-        zip(match.myGameScores, match.opponentGameScores).enumerated().map { index, pair in
-            GameScore(number: index + 1, mine: pair.0, theirs: pair.1)
+        MatchLogic.displayGamePairs(
+            myGameScores: match.myGameScores,
+            opponentGameScores: match.opponentGameScores
+        ).enumerated().map { index, pair in
+            GameScore(number: index + 1, mine: pair.mine, theirs: pair.theirs)
         }
     }
 
@@ -611,20 +676,27 @@ struct GoalControls: View {
     private var kind: GoalKind { GoalKind(rawValue: kindRaw) ?? .weekly }
 
     var body: some View {
-        Picker("Goal", selection: $kindRaw) {
-            Text("Off").tag(GoalKind.none.rawValue)
-            Text("Weekly").tag(GoalKind.weekly.rawValue)
-            Text("Monthly").tag(GoalKind.monthly.rawValue)
-        }
-        .pickerStyle(.segmented)
-
-        if kind != .none {
-            Picker("Sessions each \(kind.unit)", selection: $target) {
-                ForEach(kind.targetRange, id: \.self) { count in
-                    Text("\(count)").tag(count)
-                }
+        Group {
+            Picker("Goal", selection: $kindRaw) {
+                Text("Off").tag(GoalKind.none.rawValue)
+                Text("Weekly").tag(GoalKind.weekly.rawValue)
+                Text("Monthly").tag(GoalKind.monthly.rawValue)
             }
-            .pickerStyle(.menu)
+            .pickerStyle(.segmented)
+
+            if kind != .none {
+                Picker("Sessions each \(kind.unit)", selection: $target) {
+                    ForEach(kind.targetRange, id: \.self) { count in
+                        Text("\(count)").tag(count)
+                    }
+                }
+                .pickerStyle(.menu)
+            }
+        }
+        .onChange(of: kindRaw) { _, newKind in
+            guard let cadence = GoalKind(rawValue: newKind), cadence != .none else { return }
+            let bounded = cadence.clampedTarget(target)
+            if bounded != target { target = bounded }
         }
     }
 }

@@ -7,6 +7,7 @@ struct TournamentListView: View {
     @Query(sort: \Tournament.startDate, order: .reverse) private var tournaments: [Tournament]
 
     @State private var showAdd = false
+    @State private var editingTournament: Tournament?
     @State private var searchText = ""
 
     private var filtered: [Tournament] {
@@ -27,7 +28,7 @@ struct TournamentListView: View {
                     EmptyStateView(
                         symbol: "medal",
                         title: "No tournaments yet",
-                        message: "Track the tournaments you play with your placement and matches inside them."
+                        message: "Track the tournaments you play with your placement and notes."
                     )
                 } else if filtered.isEmpty {
                     ContentUnavailableView.search(text: searchText)
@@ -35,7 +36,7 @@ struct TournamentListView: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 16) {
                             ForEach(filtered) { tournament in
-                                NavigationLink(value: tournament) {
+                                Button { editingTournament = tournament } label: {
                                     TournamentCard(tournament: tournament)
                                 }
                                 .buttonStyle(.plain)
@@ -55,14 +56,6 @@ struct TournamentListView: View {
             }
             .navigationTitle("Tournaments")
             .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Name, type, placement, notes…")
-            .navigationDestination(for: Tournament.self) { tournament in
-                TournamentDetailView(tournament: tournament)
-            }
-            // Match links on the tournament detail screen resolve here, on the
-            // stack that owns both the list and the pushed detail screen.
-            .navigationDestination(for: Match.self) { match in
-                MatchDetailView(match: match)
-            }
             .overlay(alignment: .bottomTrailing) {
                 Button { showAdd = true } label: {
                     AddButtonLabel()
@@ -74,6 +67,9 @@ struct TournamentListView: View {
             }
             .sheet(isPresented: $showAdd) {
                 TournamentFormView()
+            }
+            .sheet(item: $editingTournament) { tournament in
+                TournamentFormView(tournament: tournament)
             }
         }
     }
@@ -104,6 +100,9 @@ private struct TournamentCard: View {
                     Text(tournament.type.label)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    Text(dateText)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
 
                 Spacer(minLength: 8)
@@ -121,31 +120,16 @@ private struct TournamentCard: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.tertiary)
             }
-
-            Divider()
-
-            HStack(alignment: .firstTextBaseline) {
-                stat(value: "\(tournament.wins)-\(tournament.losses)", label: "W-L")
-                Spacer()
-                stat(value: "\(tournament.matchList.count)", label: "Matches")
-                Spacer()
-                stat(value: AppFormat.date(tournament.startDate), label: "Start")
-            }
         }
         .cardStyle()
     }
 
-    private func stat(value: String, label: String) -> some View {
-        VStack(spacing: 2) {
-            Text(value)
-                .font(.system(.subheadline, design: .rounded, weight: .semibold))
-                .monospacedDigit()
-                .lineLimit(1)
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+    private var dateText: String {
+        if let end = tournament.endDate {
+            "\(AppFormat.date(tournament.startDate)) to \(AppFormat.date(end))"
+        } else {
+            AppFormat.date(tournament.startDate)
         }
-        .frame(maxWidth: .infinity)
     }
 }
 

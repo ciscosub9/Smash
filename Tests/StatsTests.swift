@@ -190,7 +190,7 @@ struct StatsTests {
         ]
 
         #expect(Stats.totalMinutes(play) == 60)
-        #expect(Stats.totalMinutes(play: play, training: training, in: interval) == 105)
+        #expect(Stats.totalMinutes(play: play, training: training, in: interval, calendar: calendar) == 105)
         #expect(Stats.dailyActivity(
             play: play, training: training, endingOn: date, days: 1, calendar: calendar
         ).first?.playMinutes == 60)
@@ -239,7 +239,7 @@ struct GoalProgressTests {
 
         let play = [
             PlaySession(date: month.start),
-            PlaySession(date: calendar.date(byAdding: .day, value: 10, to: month.start)!),
+            PlaySession(date: now),
             PlaySession(date: calendar.date(byAdding: .month, value: -1, to: month.start)!),
         ]
 
@@ -412,7 +412,7 @@ struct DashboardPeriodTests {
             )
         }
 
-        let direct = Stats.totalMinutes(play: play, training: training, in: month)
+        let direct = Stats.totalMinutes(play: play, training: training, in: month, calendar: calendar)
         let charted = Stats.dailyActivity(play: play, training: training, in: month, calendar: calendar)
             .reduce(0) { $0 + $1.totalMinutes }
 

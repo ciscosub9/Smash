@@ -11,12 +11,15 @@ struct PlayFormView: View {
 
     @State private var day = Date.now
     @State private var startTime = Date.now
-    @State private var hours = 1
+    @State private var durationMinutes = 60
     @State private var discipline: Discipline = .singles
     @State private var intensity: Intensity? = .moderate
     @State private var opponentOne = ""
     @State private var opponentTwo = ""
     @State private var partner = ""
+    /// Older records can carry a level even when the opponent isn't in Players.
+    /// It is kept only as a fallback; new sessions read the level from Players.
+    @State private var storedOpponentLevel: SkillLevel?
     @State private var notes = ""
 
     @State private var pointSystem: PointSystem = .points21
@@ -76,50 +79,56 @@ struct PlayFormView: View {
     private var formContent: some View {
         Form {
             Section("Court time") {
-                DatePicker("Date", selection: $day, in: ...Date.now, displayedComponents: .date)
-                HStack {
-                    Text("Start time")
-                    Spacer()
-                    Text(AppFormat.time(startTime))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-                StartTimePicker(time: $startTime)
-                Picker("Duration on Court", selection: $hours) {
-                    ForEach(1...8, id: \.self) { value in
-                        Text("\(value) hour\(value == 1 ? "" : "s")").tag(value)
-                    }
-                }
+                SessionTimingFields(
+                    day: $day,
+                    startTime: $startTime,
+                    durationMinutes: $durationMinutes
+                )
             }
 
             Section("Game Record") {
                 if discipline != .singles {
                     Picker("Discipline", selection: $discipline) {
-                        ForEach(Discipline.allCases) { Text($0.label).tag($0) }
+                        ForEach([Discipline.doubles, .mixedDoubles]) { Text($0.label).tag($0) }
                     }
                 }
                 Picker("Intensity", selection: $intensity) {
                     Text("Not set").tag(Intensity?.none)
                     ForEach(Intensity.allCases) { Text($0.label).tag(Intensity?.some($0)) }
                 }
-                Picker("Point system", selection: $pointSystem) {
+                Picker("Point system", selection: Binding(
+                    get: { pointSystem },
+                    set: { selectPointSystem($0) }
+                )) {
                     // Continuous is a stored, legitimate point system; let it be
                     // selected and edited instead of silently rewriting scores.
                     ForEach(PointSystem.allCases) { Text($0.label).tag($0) }
                 }
-                Picker("Format", selection: Binding(
-                    get: { format },
-                    set: { newValue in
-                        // Only a genuine user choice resets the game count.
-                        // Population assigns `format` directly, so it never goes
-                        // through this binding and cannot drop games 2–N.
-                        guard newValue != format else { return }
-                        format = newValue
-                        setFormat(newValue)
+                if pointSystem.supportsBestOf3 {
+                    Picker("Format", selection: Binding(
+                        get: { format },
+                        set: { newValue in
+                            // Only a genuine user choice resets the game count.
+                            // Population assigns `format` directly, so it never goes
+                            // through this binding and cannot drop games 2–N.
+                            guard newValue != format else { return }
+                            if newValue == .bestOf3, hasPlayedGameBeyondThird {
+                                validationText = "Best of 3 keeps three games. Remove the extra games first."
+                                showValidation = true
+                                return
+                            }
+                            // setFormat reads the old format to remember the
+                            // open-ended game count before switching to best of 3.
+                            setFormat(newValue)
+                            format = newValue
+                        }
+                    )) {
+                        ForEach(MatchFormat.allCases) { option in
+                            Text(option.label(for: pointSystem)).tag(option)
+                        }
                     }
-                )) {
-                    Text("Best of 3").tag(MatchFormat.bestOf3)
-                    Text("Continuous games").tag(MatchFormat.singleGame)
+                } else {
+                    LabeledContent("Format", value: MatchFormat.singleGame.label(for: pointSystem))
                 }
                 if discipline.usesPartner {
                     if savedPlayers.isEmpty {
@@ -152,7 +161,7 @@ struct PlayFormView: View {
             if editing != nil || editingMatch != nil {
                 Section {
                     Button(role: .destructive) { confirmDelete = true } label: {
-                        Label("Delete session", systemImage: "trash")
+                        Label("Delete \(deleteTarget)", systemImage: "trash")
                     }
                 }
             }
@@ -186,11 +195,11 @@ struct PlayFormView: View {
         } message: {
             Text(validationText)
         }
-        .alert("Delete this session?", isPresented: $confirmDelete) {
+        .alert("Delete this \(deleteTarget)?", isPresented: $confirmDelete) {
             Button("Cancel", role: .cancel) {}
             Button("Delete", role: .destructive) { deleteSession() }
         } message: {
-            Text("This removes the session and its score. It can't be undone.")
+            Text(deleteMessage)
         }
         .onAppear(perform: populate)
     }
@@ -198,6 +207,7 @@ struct PlayFormView: View {
     private func deleteSession() {
         if let editing { context.delete(editing) }
         if let match = linkedMatchState ?? editingMatch { context.delete(match) }
+        WidgetSnapshotRefresher.refresh(context: context)
         if let onSaved {
             onSaved()
         } else {
@@ -206,6 +216,16 @@ struct PlayFormView: View {
     }
 
     // MARK: - Helpers
+
+    /// A standalone match has no session to delete, so the button names what
+    /// the player is actually removing.
+    private var deleteTarget: String { editing == nil ? "match" : "session" }
+
+    private var deleteMessage: String {
+        editing == nil
+            ? "This removes the match. It can't be undone."
+            : "This removes the session and its score. It can't be undone."
+    }
 
     /// Singles takes one opponent; doubles takes exactly two.
     private var opponentCount: Int { discipline.usesPartner ? 2 : 1 }
@@ -216,6 +236,26 @@ struct PlayFormView: View {
             result.append(opponentTwo.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         return result
+    }
+
+    /// A partner can't also be on the other side of the net, and the two
+    /// opponent slots can't hold the same player.
+    private func availableOpponents(excluding other: String = "") -> [Player] {
+        let unavailable = [partner, other]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return savedPlayers.filter { player in
+            let name = player.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            return !unavailable.contains { name.caseInsensitiveCompare($0) == .orderedSame }
+        }
+    }
+
+    private var resolvedOpponentLevel: SkillLevel? {
+        OpponentLevelResolver.level(
+            for: opponentNames,
+            in: savedPlayers.map { (name: $0.name, level: $0.level) },
+            fallback: storedOpponentLevel
+        )
     }
 
     private var opponentPickers: some View {
@@ -230,12 +270,14 @@ struct PlayFormView: View {
             } else {
                 Picker(opponentCount == 1 ? "Opponent" : "First opponent", selection: $opponentOne) {
                     Text("Choose a player").tag("")
-                    ForEach(savedPlayers) { Text($0.name).tag($0.name) }
+                    ForEach(availableOpponents(excluding: opponentTwo)) {
+                        Text($0.name).tag($0.name)
+                    }
                 }
                 if opponentCount == 2 {
                     Picker("Second opponent", selection: $opponentTwo) {
                         Text("Choose a player").tag("")
-                        ForEach(savedPlayers.filter { $0.name != opponentOne }) {
+                        ForEach(availableOpponents(excluding: opponentOne)) {
                             Text($0.name).tag($0.name)
                         }
                     }
@@ -262,39 +304,25 @@ struct PlayFormView: View {
         pointSystem == .continuous ? 0...999 : 0...(pointSystem.capPoints ?? 30)
     }
 
-    /// "Alice & Bob" and ["Bob", "Alice"] describe the same doubles opponents.
-    private static func normalizedNames(_ values: [String]) -> Set<String> {
-        Set(
-            values
-                .flatMap { $0.components(separatedBy: " & ") }
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-                .filter { !$0.isEmpty }
-        )
-    }
-
-    /// Same rules as SessionsView.linkedMatch(for:): no tournament match, same
-    /// day, same set of opponent names. An exact timestamp wins if there are
-    /// several candidates; otherwise the newest match on that day is used.
-    private func resolveLinkedMatch(date: Date, opponents: [String]) -> Match? {
-        let names = Self.normalizedNames(opponents)
-        guard !names.isEmpty else { return nil }
-        let calendar = Calendar.current
-        let candidates = matches.filter { match in
-            guard match.tournament == nil,
-                  calendar.isDate(match.date, inSameDayAs: date) else { return false }
-            return Self.normalizedNames([match.opponent]) == names
-        }
-        return candidates.first { $0.date == date } ?? candidates.first
-    }
-
     private var missingInformation: [String] {
         var problems: [String] = []
         let picked = opponentNames.filter { !$0.isEmpty }
         if picked.count < opponentCount {
             problems.append(opponentCount == 1 ? "Pick an opponent." : "Pick two opponents.")
         }
-        if discipline.usesPartner && partner.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            problems.append("Pick a partner.")
+        if opponentCount == 2, picked.count == 2,
+           picked[0].caseInsensitiveCompare(picked[1]) == .orderedSame {
+            problems.append("Pick two different opponents.")
+        }
+        if discipline.usesPartner {
+            let partnerName = partner.trimmingCharacters(in: .whitespacesAndNewlines)
+            if partnerName.isEmpty {
+                problems.append("Pick a partner.")
+            } else if picked.contains(where: {
+                $0.caseInsensitiveCompare(partnerName) == .orderedSame
+            }) {
+                problems.append("Your partner can't be an opponent.")
+            }
         }
         if sessionDate > Date.now {
             problems.append("Date can't be in the future.")
@@ -338,23 +366,48 @@ struct PlayFormView: View {
         return "\(values[index])"
     }
 
-    private func padded(_ values: [Int]) -> [Int] {
-        let target = max(3, gameCount)
-        var result = Array(values.prefix(target))
-        while result.count < target { result.append(0) }
-        return result
+    /// Arrays are written before the row count. A wheel picker can rebuild
+    /// between two separate `@State` writes, so `gameCount` must never lead.
+    private func applySlots(_ slots: (gameCount: Int, myScores: [Int], opponentScores: [Int])) {
+        myScores = slots.myScores
+        opponentScores = slots.opponentScores
+        gameCount = slots.gameCount
+    }
+
+    /// Switching a played match with any number of games down to three would silently
+    /// drop scores, so the format picker refuses the change instead.
+    private var hasPlayedGameBeyondThird: Bool {
+        guard gameCount > 3 else { return false }
+        return (2..<gameCount).contains { index in
+            (index < myScores.count && myScores[index] > 0)
+                || (index < opponentScores.count && opponentScores[index] > 0)
+        }
     }
 
     private func setFormat(_ newValue: MatchFormat) {
-        if newValue == .bestOf3 {
-            if format != .bestOf3 { continuousGameCount = gameCount }
-            gameCount = 3
-        } else {
-            gameCount = max(1, continuousGameCount)
-        }
-        let target = max(3, gameCount)
-        while myScores.count < target { myScores.append(0) }
-        while opponentScores.count < target { opponentScores.append(0) }
+        let counts = MatchFormat.gameCounts(
+            switchingTo: newValue,
+            from: format,
+            gameCount: gameCount,
+            continuousGameCount: continuousGameCount
+        )
+        continuousGameCount = counts.continuousGameCount
+        applySlots(ScoreSlots.resizing(
+            to: counts.gameCount,
+            myScores: myScores,
+            opponentScores: opponentScores
+        ))
+    }
+
+    private func selectPointSystem(_ newValue: PointSystem) {
+        guard newValue != pointSystem else { return }
+        pointSystem = newValue
+        guard !newValue.supportsBestOf3, format == .bestOf3 else { return }
+        // Keep the current game slots; continuous play just stops calling them
+        // a best-of-three.
+        continuousGameCount = gameCount
+        format = .singleGame
+        setFormat(.singleGame)
     }
 
     private func populate() {
@@ -364,14 +417,14 @@ struct PlayFormView: View {
         if let editing {
             day = editing.date
             startTime = editing.date
-            hours = max(1, editing.durationMinutes / 60)
+            durationMinutes = max(5, editing.durationMinutes)
             discipline = editing.discipline
             intensity = editing.intensity
             opponentOne = editing.opponents.first ?? ""
             opponentTwo = editing.opponents.count > 1 ? editing.opponents[1] : ""
             notes = editing.notes ?? ""
             linkedMatchState = editingMatch
-                ?? resolveLinkedMatch(date: editing.date, opponents: editing.opponents)
+                ?? SessionGrouping.linkedMatch(for: editing, in: matches)
             if let match = linkedMatchState { applyMatch(match) }
             return
         }
@@ -389,7 +442,7 @@ struct PlayFormView: View {
     private func populate(from match: Match) {
         day = match.date
         startTime = match.date
-        hours = 1
+        durationMinutes = 60
         discipline = match.discipline
         intensity = match.intensity
         let names = match.opponent
@@ -406,12 +459,17 @@ struct PlayFormView: View {
         // Continuous is a real stored point system with no cap; coercing it to
         // 21-point rules would invalidate scores like 57–41 on save.
         pointSystem = match.pointSystem
+        // Keep a stored continuous best-of-three result intact. New continuous
+        // records already allow any number of games, so there is no option to hide.
         format = match.format
-        gameCount = match.gameCount
         continuousGameCount = max(1, match.gameCount)
-        myScores = padded(match.myGameScores)
-        opponentScores = padded(match.opponentGameScores)
+        applySlots(ScoreSlots.loaded(
+            gameCount: match.gameCount,
+            myScores: match.myGameScores,
+            opponentScores: match.opponentGameScores
+        ))
         partner = match.partner
+        storedOpponentLevel = match.opponentLevel
     }
 
     private func makeMatch(when: Date, notes: String?) -> Match {
@@ -425,6 +483,7 @@ struct PlayFormView: View {
             myGameScores: Array(myScores.prefix(gameCount)),
             opponentGameScores: Array(opponentScores.prefix(gameCount)),
             notes: notes,
+            opponentLevel: resolvedOpponentLevel,
             intensity: intensity
         )
     }
@@ -434,6 +493,7 @@ struct PlayFormView: View {
         match.format = format
         match.myGameScores = Array(myScores.prefix(gameCount))
         match.opponentGameScores = Array(opponentScores.prefix(gameCount))
+        match.opponentLevel = resolvedOpponentLevel
     }
 
     private func save() {
@@ -453,7 +513,7 @@ struct PlayFormView: View {
 
         if let editing {
             editing.date = when
-            editing.durationMinutes = hours * 60
+            editing.durationMinutes = durationMinutes
             editing.discipline = discipline
             editing.intensity = intensity
             editing.opponents = people
@@ -461,7 +521,7 @@ struct PlayFormView: View {
         } else if editingMatch == nil {
             context.insert(PlaySession(
                 date: when,
-                durationMinutes: hours * 60,
+                durationMinutes: durationMinutes,
                 discipline: discipline,
                 intensity: intensity,
                 opponents: people,
@@ -481,6 +541,7 @@ struct PlayFormView: View {
             context.insert(makeMatch(when: when, notes: finalNotes))
         }
 
+        WidgetSnapshotRefresher.refresh(context: context)
         if let onSaved {
             onSaved()
         } else {
@@ -508,19 +569,23 @@ private struct ScoreEditorView: View {
         NavigationStack {
             Form {
                 Section("Score") {
-                    ForEach(0..<gameCount, id: \.self) { index in
+                    ForEach(0..<ScoreSlots.safeRowCount(
+                        gameCount: gameCount,
+                        myScores: myScores,
+                        opponentScores: opponentScores
+                    ), id: \.self) { index in
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Game \(index + 1)")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             HStack(spacing: 12) {
                                 pointsColumn("You", selection: Binding(
-                                    get: { myScores[index] },
-                                    set: { myScores[index] = $0 }
+                                    get: { myScores.indices.contains(index) ? myScores[index] : 0 },
+                                    set: { if myScores.indices.contains(index) { myScores[index] = $0 } }
                                 ))
                                 pointsColumn("Opponent", selection: Binding(
-                                    get: { opponentScores[index] },
-                                    set: { opponentScores[index] = $0 }
+                                    get: { opponentScores.indices.contains(index) ? opponentScores[index] : 0 },
+                                    set: { if opponentScores.indices.contains(index) { opponentScores[index] = $0 } }
                                 ))
                             }
                             .frame(maxWidth: .infinity)
@@ -533,11 +598,13 @@ private struct ScoreEditorView: View {
                                 Label("Remove game", systemImage: "minus.circle")
                             }
                             .disabled(gameCount <= 1)
+                            .buttonStyle(PressableStyle())
                             Spacer()
                             Button { addGame() } label: {
                                 Label("Add game", systemImage: "plus.circle")
                             }
                             .disabled(gameCount >= 20)
+                            .buttonStyle(PressableStyle())
                         }
                     }
                 }
@@ -594,18 +661,89 @@ private struct ScoreEditorView: View {
         .frame(maxWidth: .infinity)
     }
 
+    /// Arrays first, row count last: the picker must never lead the slots.
+    private func applySlots(_ slots: (gameCount: Int, myScores: [Int], opponentScores: [Int])) {
+        myScores = slots.myScores
+        opponentScores = slots.opponentScores
+        gameCount = slots.gameCount
+    }
+
     private func addGame() {
-        guard gameCount < 20 else { return }
-        gameCount += 1
-        myScores.append(0)
-        opponentScores.append(0)
+        applySlots(ScoreSlots.addingGame(
+            gameCount: gameCount,
+            myScores: myScores,
+            opponentScores: opponentScores
+        ))
     }
 
     private func removeGame() {
-        guard gameCount > 1 else { return }
-        gameCount -= 1
-        if myScores.count > gameCount { myScores.removeLast() }
-        if opponentScores.count > gameCount { opponentScores.removeLast() }
+        applySlots(ScoreSlots.removingGame(
+            gameCount: gameCount,
+            myScores: myScores,
+            opponentScores: opponentScores
+        ))
+    }
+}
+
+/// Pure transitions for the score editor. SwiftUI can rebuild a wheel picker
+/// between two separate `@State` writes, so every array is grown before the
+/// row count is raised. Keeping this logic here makes the invariant testable.
+nonisolated enum ScoreSlots {
+    static let maxGames = 20
+
+    /// Rows safe to render. Never more than either array can supply.
+    static func safeRowCount(gameCount: Int, myScores: [Int], opponentScores: [Int]) -> Int {
+        min(max(0, gameCount), myScores.count, opponentScores.count)
+    }
+
+    static func addingGame(
+        gameCount: Int, myScores: [Int], opponentScores: [Int]
+    ) -> (gameCount: Int, myScores: [Int], opponentScores: [Int]) {
+        guard gameCount < maxGames else { return (gameCount, myScores, opponentScores) }
+        var mine = myScores
+        var theirs = opponentScores
+        mine.append(0)
+        theirs.append(0)
+        return (gameCount: gameCount + 1, myScores: mine, opponentScores: theirs)
+    }
+
+    static func removingGame(
+        gameCount: Int, myScores: [Int], opponentScores: [Int]
+    ) -> (gameCount: Int, myScores: [Int], opponentScores: [Int]) {
+        guard gameCount > 1 else { return (gameCount, myScores, opponentScores) }
+        let count = gameCount - 1
+        var mine = myScores
+        var theirs = opponentScores
+        if mine.count > count { mine.removeLast() }
+        if theirs.count > count { theirs.removeLast() }
+        return (gameCount: count, myScores: mine, opponentScores: theirs)
+    }
+
+    /// Pads the arrays first, then exposes the new row count.
+    static func resizing(
+        to newCount: Int, myScores: [Int], opponentScores: [Int]
+    ) -> (gameCount: Int, myScores: [Int], opponentScores: [Int]) {
+        let count = max(1, newCount)
+        return (
+            gameCount: count,
+            myScores: padded(myScores, to: count),
+            opponentScores: padded(opponentScores, to: count)
+        )
+    }
+
+    /// A stored match keeps its exact games; short arrays reach the editor's
+    /// three-slot minimum.
+    static func loaded(
+        gameCount: Int, myScores: [Int], opponentScores: [Int]
+    ) -> (gameCount: Int, myScores: [Int], opponentScores: [Int]) {
+        resizing(to: gameCount, myScores: myScores, opponentScores: opponentScores)
+    }
+
+    private static func padded(_ values: [Int], to count: Int) -> [Int] {
+        let target = max(3, count)
+        var result = Array(values.prefix(target))
+        while result.count < target { result.append(0) }
+        return result
     }
 }
 

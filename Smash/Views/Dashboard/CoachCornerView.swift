@@ -18,7 +18,11 @@ struct CoachCornerView: View {
     var body: some View {
         VStack(spacing: 10) {
             if insights.isEmpty {
-                Text("No coaching notes yet. Log a few matches to get a read.")
+                Label("Coach's Corner", systemImage: "lightbulb.fill")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Text("Log three matches in the last 30 days to see coaching notes.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)

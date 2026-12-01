@@ -1,6 +1,129 @@
 import SwiftUI
 import SwiftData
 
+/// One saved action, rendered as one card. A scored play session keeps its
+/// `PlaySession` and linked `Match` together instead of showing two rows.
+enum SessionItem: Identifiable {
+    case play(PlaySession, Match?)
+    case match(Match)
+    case training(TrainingSession)
+
+    var id: String {
+        switch self {
+        case .play(let session, _): "play-\(session.id)"
+        case .match(let match): "match-\(match.id)"
+        case .training(let session): "training-\(session.id)"
+        }
+    }
+
+    var date: Date {
+        switch self {
+        case .play(let session, _): session.date
+        case .match(let match): match.date
+        case .training(let session): session.date
+        }
+    }
+}
+
+/// Shared pairing and name logic so the Sessions tab, the score editor and
+/// player detail treat the same names and saved actions the same way.
+enum SessionGrouping {
+    /// "Alice & Bob" and ["Bob", "Alice"] describe the same opponents.
+    static func normalizedNames(_ values: [String]) -> Set<String> {
+        Set(
+            values
+                .flatMap { $0.components(separatedBy: " & ") }
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                .filter { !$0.isEmpty }
+        )
+    }
+
+    /// True when `name` appears anywhere in the stored opponent or partner
+    /// names, including a doubles string stored as one entry.
+    static func references(_ name: String, in values: [String]) -> Bool {
+        let needle = normalizedNames([name])
+        guard !needle.isEmpty else { return false }
+        return !needle.isDisjoint(with: normalizedNames(values))
+    }
+
+    private struct MatchLinkKey: Hashable {
+        let day: Date
+        let names: Set<String>
+    }
+
+    private static func linkKey(day: Date, names: [String]) -> MatchLinkKey? {
+        let cleaned = normalizedNames(names)
+        guard !cleaned.isEmpty else { return nil }
+        return MatchLinkKey(
+            day: Calendar.current.startOfDay(for: day),
+            names: cleaned
+        )
+    }
+
+    /// The one place that decides which `Match` belongs to a `PlaySession`.
+    /// Tournament matches are excluded, an exact timestamp wins, and the
+    /// newest match on that day is the fallback.
+    static func linkedMatch(for session: PlaySession, in matches: [Match]) -> Match? {
+        guard let key = linkKey(day: session.date, names: session.opponents) else { return nil }
+        let candidates = matches.filter { match in
+            guard match.tournament == nil else { return false }
+            return linkKey(day: match.date, names: [match.opponent]) == key
+        }
+        return candidates.first { $0.date == session.date } ?? candidates.first
+    }
+
+    static func items(
+        playSessions: [PlaySession],
+        matches: [Match],
+        trainingSessions: [TrainingSession] = []
+    ) -> [SessionItem] {
+        // Index matches once instead of rescanning the whole history per
+        // session. Both queries are newest-first, so candidates stay in order.
+        var byKey: [MatchLinkKey: [Match]] = [:]
+        for match in matches where match.tournament == nil {
+            guard let key = linkKey(day: match.date, names: [match.opponent]) else { continue }
+            byKey[key, default: []].append(match)
+        }
+
+        var linkedMatchIDs = Set<PersistentIdentifier>()
+        let paired = playSessions.map { session -> (PlaySession, Match?) in
+            guard let key = linkKey(day: session.date, names: session.opponents),
+                  let candidates = byKey[key] else { return (session, nil) }
+            let match = candidates.first { $0.date == session.date && !linkedMatchIDs.contains($0.id) }
+                ?? candidates.first { !linkedMatchIDs.contains($0.id) }
+            if let match { linkedMatchIDs.insert(match.id) }
+            return (session, match)
+        }
+
+        var result: [SessionItem] = paired.map { SessionItem.play($0.0, $0.1) }
+        result += matches.filter { !linkedMatchIDs.contains($0.id) }.map { .match($0) }
+        result += trainingSessions.map { .training($0) }
+        return result.sorted { $0.date > $1.date }
+    }
+}
+
+/// The chevron is part of the card label, so tapping it opens the same editor
+/// as tapping the rest of the card.
+struct SessionCardLabel<Content: View>: View {
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
+    }
+}
+
 /// One tab for everything you log. The card at the top picks what to add;
 /// the list below mixes play sessions, scored matches and training, newest first.
 struct SessionsView: View {
@@ -15,35 +138,15 @@ struct SessionsView: View {
     @State private var showLog = false
     @State private var editingPlay: PlaySession?
     @State private var editingTraining: TrainingSession?
+    @State private var itemToDelete: SessionItem?
 
     /// Empty-state glyph follows Dynamic Type instead of staying 32pt.
     @ScaledMetric(relativeTo: .body) private var emptyGlyphSize: CGFloat = 32
 
-    /// One saved action is one card. A scored play session stores a
-    /// `PlaySession` and a linked `Match`; both appear together on one card.
-    private enum SessionItem: Identifiable {
-        case play(PlaySession, Match?)
-        case match(Match)
-        case training(TrainingSession)
-
-        var id: String {
-            switch self {
-            case .play(let session, _): "play-\(session.id)"
-            case .match(let match): "match-\(match.id)"
-            case .training(let session): "training-\(session.id)"
-            }
-        }
-
-        var date: Date {
-            switch self {
-            case .play(let session, _): session.date
-            case .match(let match): match.date
-            case .training(let session): session.date
-            }
-        }
-    }
-
     var body: some View {
+        let allItems = self.allItems
+        let items = self.items(from: allItems)
+
         NavigationStack {
             Group {
                 if allItems.isEmpty {
@@ -80,6 +183,19 @@ struct SessionsView: View {
             }
             .sheet(item: $editingPlay) { PlayFormView(session: $0) }
             .sheet(item: $editingTraining) { TrainingFormView(session: $0) }
+            .alert(
+                deleteTitle,
+                isPresented: Binding(
+                    get: { itemToDelete != nil },
+                    set: { if !$0 { itemToDelete = nil } }
+                ),
+                presenting: itemToDelete
+            ) { item in
+                Button("Cancel", role: .cancel) {}
+                Button("Delete", role: .destructive) { delete(item) }
+            } message: { item in
+                Text(deleteMessage(for: item))
+            }
         }
     }
 
@@ -101,37 +217,22 @@ struct SessionsView: View {
 
     // MARK: - Rows
 
-    /// The chevron lives inside the button label so tapping the arrow opens
-    /// the same editor as tapping the rest of the card.
-    @ViewBuilder
-    private func cardLabel<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        HStack(spacing: 8) {
-            content()
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-        }
-        .contentShape(Rectangle())
-    }
-
     @ViewBuilder
     private func cardContent(for item: SessionItem) -> some View {
         switch item {
         case .play(let session, let match):
             Button { editingPlay = session } label: {
-                cardLabel { PlaySessionRow(session: session, linkedMatch: match) }
+                SessionCardLabel { PlaySessionRow(session: session, linkedMatch: match) }
             }
             .buttonStyle(.plain)
         case .match(let match):
             NavigationLink(value: match) {
-                cardLabel { MatchRow(match: match) }
+                SessionCardLabel { MatchRow(match: match) }
             }
             .buttonStyle(.plain)
         case .training(let session):
             Button { editingTraining = session } label: {
-                cardLabel { TrainingSessionRow(session: session) }
+                SessionCardLabel { TrainingSessionRow(session: session) }
             }
             .buttonStyle(.plain)
         }
@@ -141,15 +242,38 @@ struct SessionsView: View {
         cardContent(for: item)
             .cardStyle()
             .swipeActions(edge: .trailing) {
-                Button(role: .destructive) { delete(item) } label: {
+                Button(role: .destructive) { itemToDelete = item } label: {
                     Label("Delete", systemImage: "trash")
                 }
             }
             .contextMenu {
-                Button(role: .destructive) { delete(item) } label: {
+                Button(role: .destructive) { itemToDelete = item } label: {
                     Label("Delete", systemImage: "trash")
                 }
             }
+    }
+
+    private var deleteTitle: String {
+        guard let itemToDelete else { return "Delete this record?" }
+        switch itemToDelete {
+        case .match:
+            return "Delete this match?"
+        case .play, .training:
+            return "Delete this session?"
+        }
+    }
+
+    private func deleteMessage(for item: SessionItem) -> String {
+        switch item {
+        case .play(_, let match) where match != nil:
+            return "This removes the session and its score. It can't be undone."
+        case .play:
+            return "This removes the session. It can't be undone."
+        case .match:
+            return "This removes the match. It can't be undone."
+        case .training:
+            return "This removes the session and its drills. It can't be undone."
+        }
     }
 
     private func delete(_ item: SessionItem) {
@@ -162,6 +286,8 @@ struct SessionsView: View {
             case .training(let session): context.delete(session)
             }
         }
+        WidgetSnapshotRefresher.refresh(context: context)
+        itemToDelete = nil
     }
 
     // MARK: - Data
@@ -170,52 +296,15 @@ struct SessionsView: View {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// A `Match` saved together with a `PlaySession` shares the same day and
-    /// opponent set. That pair is the key used to fold both into one card.
-    private struct MatchLinkKey: Hashable {
-        let day: Date
-        let names: [String]
-    }
-
-    private func linkKey(day: Date, names: [String]) -> MatchLinkKey? {
-        let cleaned = Set(names.filter { !$0.isEmpty })
-        guard !cleaned.isEmpty else { return nil }
-        return MatchLinkKey(day: Calendar.current.startOfDay(for: day), names: cleaned.sorted())
-    }
-
-    /// One pass over all matches builds this lookup. Previously the list
-    /// scanned every match to collect linked IDs, then scanned all matches
-    /// again for each play session — O(sessions × matches).
-    private var matchLookup: [MatchLinkKey: [Match]] {
-        var result: [MatchLinkKey: [Match]] = [:]
-        for match in matches where match.tournament == nil {
-            let names = match.opponent
-                .components(separatedBy: " & ")
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            guard let key = linkKey(day: match.date, names: names) else { continue }
-            result[key, default: []].append(match)
-        }
-        return result
-    }
-
     private var allItems: [SessionItem] {
-        let lookup = matchLookup
-        var linkedMatchIDs = Set<PersistentIdentifier>()
-        let paired = playSessions.map { session -> (PlaySession, Match?) in
-            guard let key = linkKey(day: session.date, names: session.opponents),
-                  let match = lookup[key]?.first(where: { !linkedMatchIDs.contains($0.id) })
-            else { return (session, nil) }
-            linkedMatchIDs.insert(match.id)
-            return (session, match)
-        }
-
-        var result: [SessionItem] = paired.map { SessionItem.play($0.0, $0.1) }
-        result += matches.filter { !linkedMatchIDs.contains($0.id) }.map { .match($0) }
-        result += trainingSessions.map { .training($0) }
-        return result.sorted { $0.date > $1.date }
+        SessionGrouping.items(
+            playSessions: playSessions,
+            matches: matches,
+            trainingSessions: trainingSessions
+        )
     }
 
-    private var items: [SessionItem] {
+    private func items(from allItems: [SessionItem]) -> [SessionItem] {
         guard !query.isEmpty else { return allItems }
         return allItems.filter { item in
             switch item {
@@ -259,7 +348,7 @@ struct SessionsView: View {
 
 // MARK: - Play row
 
-private struct PlaySessionRow: View {
+struct PlaySessionRow: View {
     let session: PlaySession
     var linkedMatch: Match? = nil
 
@@ -341,8 +430,11 @@ private struct PlaySessionRow: View {
     }
 
     private func games(for match: Match) -> [GameScore] {
-        zip(match.myGameScores, match.opponentGameScores).enumerated().map { index, pair in
-            GameScore(number: index + 1, mine: pair.0, theirs: pair.1)
+        MatchLogic.displayGamePairs(
+            myGameScores: match.myGameScores,
+            opponentGameScores: match.opponentGameScores
+        ).enumerated().map { index, pair in
+            GameScore(number: index + 1, mine: pair.mine, theirs: pair.theirs)
         }
     }
 
@@ -414,7 +506,7 @@ private struct TrainingSessionRow: View {
                                 .font(.subheadline)
                                 .foregroundStyle(.primary)
                             Spacer(minLength: 6)
-                            Text("\(drill.sets) sets")
+                            Text(drill.sets == 1 ? "1 set" : "\(drill.sets) sets")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()

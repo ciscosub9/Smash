@@ -21,7 +21,7 @@ struct OnboardingView: View {
                     avatarCard
                     detailsCard
                     goalCard
-                    Text("Your data stays on this device. No account, no tracking.")
+                    Text("Your records are local by default. No account, no tracking.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -66,7 +66,7 @@ struct OnboardingView: View {
         VStack(spacing: 8) {
             Text("Your court, your numbers.")
                 .font(.title2.weight(.bold))
-            Text("Start with your name, your level and an icon.")
+            Text("Start with your name, level, icon and goal.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -112,7 +112,7 @@ struct OnboardingView: View {
 
             GoalControls(kindRaw: $goalKindRaw, target: $goalTarget)
 
-            Text("Your goal counts court time and training sessions. The Dashboard keeps your streak.")
+            Text("Your goal counts court time and training sessions.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

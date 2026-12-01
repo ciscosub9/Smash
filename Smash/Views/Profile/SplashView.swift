@@ -6,13 +6,15 @@ import SwiftUI
 // screen, then "Smash" + "Play it smart" appear. RootView presents this on a
 // fresh launch; tap anywhere to finish early.
 //
-// Keyframe offsets mirror the 1.6s timeline in shuttlecock-animation.html.
-//
 // The Boxicons shuttlecock ships as `Shuttlecock.imageset/Shuttlecock.svg`
 // in the asset catalog and is rendered as a template.
 
 struct SplashView: View {
-    static let duration: TimeInterval = 1.6
+    /// The shuttle and text animation, unchanged from the reference timing.
+    static let animationDuration: TimeInterval = 1.6
+    /// Time the finished "Smash / Play it smart" frame stays on screen.
+    static let holdDuration: TimeInterval = 1.0
+    static let duration: TimeInterval = animationDuration + holdDuration
     static let shuttleSize: CGFloat = 56
 
     var onFinish: (() -> Void)? = nil
@@ -32,37 +34,44 @@ struct SplashView: View {
                         SplashScene(layout: layout, pose: pose)
                     } keyframes: { _ in
                         let cover = Double(layout.coverScale)
-                        let duration = SplashView.duration
+                        let duration = SplashView.animationDuration
+                        let hold = SplashView.holdDuration
 
                         // Reference offsets: scale 12 (covered) at 0.625 =
-                        // 1.0s, 14 at 0.75 = 1.2s, then hold to 1.6s.
+                        // 1.0s, 14 at 0.75 = 1.2s, then hold through the tail.
                         KeyframeTrack(\.scale) {
                             CubicKeyframe(cover, duration: duration * 0.625)
                             CubicKeyframe(cover * 14.0 / 12.0, duration: duration * 0.125)
                             CubicKeyframe(cover * 14.0 / 12.0, duration: duration * 0.25)
+                            LinearKeyframe(cover * 14.0 / 12.0, duration: hold)
                         }
                         KeyframeTrack(\.opacity) {
                             CubicKeyframe(0.18, duration: duration * 0.625)
                             CubicKeyframe(0.14, duration: duration * 0.125)
                             CubicKeyframe(0.12, duration: duration * 0.25)
+                            LinearKeyframe(0.12, duration: hold)
                         }
                         KeyframeTrack(\.rotation) {
                             CubicKeyframe(0, duration: duration * 0.625)
                             CubicKeyframe(0, duration: duration * 0.375)
+                            LinearKeyframe(0, duration: hold)
                         }
 
-                        // Text appears at offset 0.78 = 1.25s and settles by 1.44s.
+                        // Text appears at 1.25s and settles by 1.44s; the
+                        // final keyframe keeps it readable for another second.
                         KeyframeTrack(\.textOpacity) {
                             LinearKeyframe(0, duration: duration * 0.625)
                             CubicKeyframe(1, duration: duration * 0.155)
                             LinearKeyframe(1, duration: duration * 0.12)
                             LinearKeyframe(1, duration: duration * 0.10)
+                            LinearKeyframe(1, duration: hold)
                         }
                         KeyframeTrack(\.textScale) {
                             LinearKeyframe(0.85, duration: duration * 0.625)
                             CubicKeyframe(1.05, duration: duration * 0.155)
                             CubicKeyframe(1.00, duration: duration * 0.12)
                             LinearKeyframe(1.00, duration: duration * 0.10)
+                            LinearKeyframe(1.00, duration: hold)
                         }
                     }
             }
@@ -73,7 +82,7 @@ struct SplashView: View {
         .onTapGesture { finish() }
         .onAppear {
             if reduceMotion {
-                scheduleFinish(delay: 0.5)
+                scheduleFinish(delay: 0.9)
             } else {
                 play = true
                 scheduleFinish(delay: Self.duration)
@@ -140,10 +149,11 @@ private struct SplashScene: View {
     // Dynamic Type scales the geometry-capped sizes instead of ignoring the
     // user's text-size setting.
     @ScaledMetric(relativeTo: .largeTitle) private var titleCap: CGFloat = 140
-    @ScaledMetric(relativeTo: .body) private var taglineCap: CGFloat = 22
+    @ScaledMetric(relativeTo: .body) private var taglineCap: CGFloat = 26
+    @ScaledMetric(relativeTo: .body) private var textSpacing: CGFloat = 9
 
     private var titleTypeScale: CGFloat { titleCap / 140 }
-    private var taglineTypeScale: CGFloat { taglineCap / 22 }
+    private var taglineTypeScale: CGFloat { taglineCap / 26 }
 
     /// The reference specifies this exact green, not the themed brand accent.
     private let referenceGreen = Color(
@@ -163,18 +173,18 @@ private struct SplashScene: View {
                 .opacity(pose.opacity)
                 .shadow(color: Color.accentColor.opacity(0.35), radius: 40)
 
-            VStack(spacing: 14) {
+            VStack(spacing: textSpacing) {
                 Text("Smash")
                     .font(.system(size: min(layout.size.width * 0.22, 140) * titleTypeScale,
                                   weight: .black, design: .rounded))
                     .foregroundStyle(.white)
                 HStack(spacing: 0) {
                     Text("Play it ")
-                        .font(.system(size: min(layout.size.width * 0.04, 22) * taglineTypeScale,
+                        .font(.system(size: min(layout.size.width * 0.052, 26) * taglineTypeScale,
                                       weight: .medium))
                         .foregroundStyle(.white.opacity(0.7))
                     Text("smart")
-                        .font(.system(size: min(layout.size.width * 0.04, 22) * taglineTypeScale,
+                        .font(.system(size: min(layout.size.width * 0.052, 26) * taglineTypeScale,
                                       weight: .bold))
                         .foregroundStyle(referenceGreen)
                 }

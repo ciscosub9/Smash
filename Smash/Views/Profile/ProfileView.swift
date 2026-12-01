@@ -26,7 +26,7 @@ struct ProfileView: View {
                 } header: {
                     Text("Form rating")
                 } footer: {
-                    Text("Wins push it up, losses pull it down. Beating a stronger player moves it more than beating a beginner. Everyone starts at 1400.")
+                    Text("Wins push it up, losses pull it down. Set an opponent level when you log a match. Everyone starts at 1400.")
                 }
 
                 Section {
@@ -39,10 +39,15 @@ struct ProfileView: View {
                             Text(level.label).tag(level.rawValue)
                         }
                     }
-                    GoalControls(kindRaw: $goalKindRaw, target: $goalTarget)
-                    Text("Your goal counts court time and training sessions. The Dashboard keeps your streak.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    // One Form row keeps the goal controls together, so the
+                    // dividers between cadence, target and note stay hidden.
+                    VStack(spacing: 10) {
+                        GoalControls(kindRaw: $goalKindRaw, target: $goalTarget)
+                        Text("Your goal counts court time and training sessions.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 } header: {
                     Text("Profile")
                 }

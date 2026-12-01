@@ -77,7 +77,7 @@ nonisolated enum PointSystem: String, CaseIterable, Identifiable {
     case points15
     /// Modern rally-point system, games to 21.
     case points21
-    /// Free play with no fixed point cap — a single continuous game.
+    /// Free play with no fixed point cap, across as many games as were played.
     case continuous
 
     var id: String { rawValue }
@@ -94,7 +94,7 @@ nonisolated enum PointSystem: String, CaseIterable, Identifiable {
         switch self {
         case .points15: "Games to 15 · win by 2 · cap at 21"
         case .points21: "Games to 21 · win by 2 · cap at 30"
-        case .continuous: "One long game, no cap"
+        case .continuous: "No point cap · add a game for every game played"
         }
     }
 
@@ -115,6 +115,11 @@ nonisolated enum PointSystem: String, CaseIterable, Identifiable {
         case .continuous: nil
         }
     }
+
+    /// Continuous play has no fixed target or cap, so a best-of-three wrapper
+    /// would only add game slots with no meaning. It always allows any number
+    /// of games.
+    var supportsBestOf3: Bool { self != .continuous }
 }
 
 nonisolated enum MatchFormat: String, CaseIterable, Identifiable {
@@ -125,9 +130,16 @@ nonisolated enum MatchFormat: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .singleGame: "Continuous games"
+        case .singleGame: "Any number of games"
         case .bestOf3: "Best of 3"
         }
+    }
+
+    /// Continuous scores still read as "Continuous games" in the forms and
+    /// detail screen, even though the stored format allows any number of games.
+    func label(for pointSystem: PointSystem) -> String {
+        if self == .singleGame, pointSystem == .continuous { return "Continuous games" }
+        return label
     }
 
     var gameCount: Int {
@@ -135,6 +147,25 @@ nonisolated enum MatchFormat: String, CaseIterable, Identifiable {
         case .singleGame: 1
         case .bestOf3: 3
         }
+    }
+
+    /// Game counts after a format choice. Leaving Best of 3 keeps the games
+    /// already entered instead of falling back to the remembered one-game
+    /// default of a new form. Switching back remembers the open-ended length.
+    static func gameCounts(
+        switchingTo newValue: MatchFormat,
+        from oldValue: MatchFormat,
+        gameCount: Int,
+        continuousGameCount: Int
+    ) -> (gameCount: Int, continuousGameCount: Int) {
+        if newValue == .bestOf3 {
+            let remembered = oldValue == .bestOf3 ? continuousGameCount : gameCount
+            return (3, max(1, remembered))
+        }
+        let remembered = oldValue == .bestOf3
+            ? max(continuousGameCount, gameCount)
+            : continuousGameCount
+        return (max(1, remembered), max(1, remembered))
     }
 }
 
@@ -193,17 +224,6 @@ nonisolated enum Placement: String, CaseIterable, Identifiable {
         }
     }
 
-    var rank: Int? {
-        switch self {
-        case .champion: 1
-        case .runnerUp: 2
-        case .third: 3
-        case .semiFinal: 4
-        case .quarterFinal: 5
-        case .groupStage: 6
-        case .participated: 7
-        }
-    }
 }
 
 /// One drill in the training library. Names are the stored value; free text is

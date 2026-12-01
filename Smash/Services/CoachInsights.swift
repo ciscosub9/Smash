@@ -145,7 +145,8 @@ nonisolated enum CoachInsights {
         matches: [Match],
         now: Date = .now,
         calendar: Calendar = .current,
-        windowDays: Int = 30
+        windowDays: Int = 30,
+        rating resolvedRating: FormRating? = nil
     ) -> [CoachInsight] {
         let recent = windowedMatches(matches, now: now, calendar: calendar, days: windowDays)
         guard recent.count >= 3 else { return [] }
@@ -169,7 +170,11 @@ nonisolated enum CoachInsights {
             results.append(insight)
         }
         results.append(contentsOf: partnerInsights(recent, days: windowDays))
-        results.append(formInsight(matches: matches, now: now, calendar: calendar, days: windowDays))
+        // The caller may already have this week's rating; don't rebuild it.
+        let rating = resolvedRating ?? Self.rating(
+            matches: matches, now: now, calendar: calendar, windowDays: windowDays
+        )
+        results.append(formInsight(rating: rating, days: windowDays))
 
         return results.sorted { lhs, rhs in
             if lhs.weight != rhs.weight { return lhs.weight > rhs.weight }
@@ -231,7 +236,9 @@ nonisolated enum CoachInsights {
         overall: Double,
         days: Int
     ) -> CoachInsight? {
-        let bestOfThree = matches.filter { $0.format == .bestOf3 }
+        let bestOfThree = matches.filter {
+            $0.pointSystem.supportsBestOf3 && $0.format == .bestOf3
+        }
         var deciders: [Match] = []
         var straights: [Match] = []
         for match in bestOfThree {
@@ -452,13 +459,7 @@ nonisolated enum CoachInsights {
     }
 
     /// The rating gets a plain-language read so the number means something.
-    private static func formInsight(
-        matches: [Match],
-        now: Date,
-        calendar: Calendar,
-        days: Int
-    ) -> CoachInsight {
-        let rating = rating(matches: matches, now: now, calendar: calendar, windowDays: days)
+    private static func formInsight(rating: FormRating, days: Int) -> CoachInsight {
         let climbing = rating.trend >= 20
         let slipping = rating.trend <= -20
 
@@ -519,37 +520,35 @@ nonisolated enum CoachInsights {
         days: Int
     ) -> [Match] {
         let start = windowStart(now: now, calendar: calendar, days: days)
+        // Compute the sort keys once. A comparator that normalized names and
+        // scores on every comparison does n log n string work per insight.
         return matches
             .filter { !normalizedName($0.opponent).isEmpty }
             .filter { $0.date >= start && $0.date <= now }
-            .sorted { matchOrder($0, $1) }
-    }
-
-    /// Total order for same-date matches: date, opponent, partner, type,
-    /// point system, level, then the full score set. Results with identical
-    /// keys are equivalent, so any remaining order is immaterial.
-    private static func matchOrder(_ lhs: Match, _ rhs: Match) -> Bool {
-        if lhs.date != rhs.date { return lhs.date < rhs.date }
-
-        let lhsOpponent = normalizedName(lhs.opponent)
-        let rhsOpponent = normalizedName(rhs.opponent)
-        if lhsOpponent != rhsOpponent { return lhsOpponent < rhsOpponent }
-
-        let lhsPartner = normalizedName(lhs.partner)
-        let rhsPartner = normalizedName(rhs.partner)
-        if lhsPartner != rhsPartner { return lhsPartner < rhsPartner }
-
-        if lhs.disciplineRaw != rhs.disciplineRaw { return lhs.disciplineRaw < rhs.disciplineRaw }
-        if lhs.formatRaw != rhs.formatRaw { return lhs.formatRaw < rhs.formatRaw }
-        if lhs.pointSystemRaw != rhs.pointSystemRaw { return lhs.pointSystemRaw < rhs.pointSystemRaw }
-
-        let lhsLevel = normalizedSkillRaw(lhs.opponentLevelRaw)
-        let rhsLevel = normalizedSkillRaw(rhs.opponentLevelRaw)
-        if lhsLevel != rhsLevel { return lhsLevel < rhsLevel }
-
-        let lhsScores = scoreSignature(lhs)
-        let rhsScores = scoreSignature(rhs)
-        return lhsScores < rhsScores
+            .map { match in
+                (
+                    match: match,
+                    opponent: normalizedName(match.opponent),
+                    partner: normalizedName(match.partner),
+                    skill: normalizedSkillRaw(match.opponentLevelRaw),
+                    scores: scoreSignature(match)
+                )
+            }
+            .sorted { lhs, rhs in
+                if lhs.match.date != rhs.match.date { return lhs.match.date < rhs.match.date }
+                if lhs.opponent != rhs.opponent { return lhs.opponent < rhs.opponent }
+                if lhs.partner != rhs.partner { return lhs.partner < rhs.partner }
+                if lhs.match.disciplineRaw != rhs.match.disciplineRaw {
+                    return lhs.match.disciplineRaw < rhs.match.disciplineRaw
+                }
+                if lhs.match.formatRaw != rhs.match.formatRaw { return lhs.match.formatRaw < rhs.match.formatRaw }
+                if lhs.match.pointSystemRaw != rhs.match.pointSystemRaw {
+                    return lhs.match.pointSystemRaw < rhs.match.pointSystemRaw
+                }
+                if lhs.skill != rhs.skill { return lhs.skill < rhs.skill }
+                return lhs.scores < rhs.scores
+            }
+            .map { $0.match }
     }
 
     private static func scoreSignature(_ match: Match) -> String {
@@ -579,11 +578,9 @@ nonisolated enum CoachInsights {
     }
 
     private static func recordText(_ matches: [Match]) -> String {
-        let wins = matches.filter { MatchLogic.outcome($0) == .win }.count
-        let losses = matches.filter { MatchLogic.outcome($0) == .loss }.count
-        let draws = matches.filter { MatchLogic.outcome($0) == .draw }.count
-        let base = "\(wins)W–\(losses)L"
-        return draws > 0 ? "\(base)–\(draws)D" : base
+        let counts = MatchLogic.outcomeCounts(of: matches)
+        let base = "\(counts.wins)W–\(counts.losses)L"
+        return counts.draws > 0 ? "\(base)–\(counts.draws)D" : base
     }
 
     private static func matchesWord(_ count: Int) -> String {

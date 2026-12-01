@@ -5,7 +5,8 @@ struct TrainingFormView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
 
-    @State private var date = Date.now
+    @State private var day = Date.now
+    @State private var startTime = Date.now
     @State private var durationMinutes = 60
     @State private var selectedFocus: Set<String> = []
     @State private var drillsDescription = ""
@@ -13,6 +14,11 @@ struct TrainingFormView: View {
     @State private var notes = ""
     @State private var saved = false
     @State private var confirmDelete = false
+    @State private var showValidation = false
+    @State private var validationText = ""
+    /// Population happens once per editing target so a re-appear can't undo
+    /// edits already made in the form.
+    @State private var didPopulate = false
 
     private let editing: TrainingSession?
     var embedded: Bool
@@ -37,20 +43,11 @@ struct TrainingFormView: View {
     private var formContent: some View {
         Form {
             Section {
-                DateTimeEntry(date: Binding(
-                    get: { date },
-                    set: { date = min($0, Date.now) }
-                ))
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Text("Duration")
-                        Spacer()
-                        Text(AppFormat.duration(minutes: durationMinutes))
-                            .foregroundStyle(.secondary)
-                            .monospacedDigit()
-                    }
-                    DurationPicker(totalMinutes: $durationMinutes)
-                }
+                SessionTimingFields(
+                    day: $day,
+                    startTime: $startTime,
+                    durationMinutes: $durationMinutes
+                )
             }
 
             Section {
@@ -181,11 +178,17 @@ struct TrainingFormView: View {
         } message: {
             Text("This removes the session and its drills. It can't be undone.")
         }
+        .alert("Check the date", isPresented: $showValidation) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(validationText)
+        }
         .onAppear(perform: populate)
     }
 
     private func deleteSession() {
         if let editing { context.delete(editing) }
+        WidgetSnapshotRefresher.refresh(context: context)
         if let onSaved {
             onSaved()
         } else {
@@ -194,6 +197,15 @@ struct TrainingFormView: View {
     }
 
     // MARK: - Logic
+
+    /// The saved timestamp uses the picked day and start time together.
+    private var sessionDate: Date {
+        var parts = Calendar.current.dateComponents([.year, .month, .day], from: day)
+        let timeParts = Calendar.current.dateComponents([.hour, .minute], from: startTime)
+        parts.hour = timeParts.hour
+        parts.minute = timeParts.minute
+        return Calendar.current.date(from: parts) ?? day
+    }
 
     /// Only complete drills are saved: an empty slot or an untyped custom name
     /// is ignored so the card can stay open for as long as the player needs.
@@ -226,8 +238,10 @@ struct TrainingFormView: View {
     }
 
     private func populate() {
-        guard let editing else { return }
-        date = editing.date
+        guard !didPopulate, let editing else { return }
+        didPopulate = true
+        day = editing.date
+        startTime = editing.date
         durationMinutes = editing.durationMinutes
         selectedFocus = Set(editing.focusAreas)
         drillsDescription = editing.drillsDescription
@@ -245,7 +259,13 @@ struct TrainingFormView: View {
     }
 
     private func save() {
-        guard !saved, date <= Date.now else { return }
+        guard !saved else { return }
+        let when = sessionDate
+        guard when <= Date.now else {
+            validationText = "Time can't be in the future."
+            showValidation = true
+            return
+        }
         let entries = resolvedDrills
         let description = drillsDescription.trimmingCharacters(in: .whitespaces)
         let names = entries.map(\.name)
@@ -253,7 +273,7 @@ struct TrainingFormView: View {
         let intensities = entries.map { $0.intensity?.rawValue ?? "" }
 
         if let editing {
-            editing.date = date
+            editing.date = when
             editing.durationMinutes = durationMinutes
             editing.focusAreas = Array(selectedFocus).sorted()
             editing.drillsDescription = description
@@ -265,7 +285,7 @@ struct TrainingFormView: View {
             editing.notes = notes.isEmpty ? nil : notes
         } else {
             context.insert(TrainingSession(
-                date: date,
+                date: when,
                 durationMinutes: durationMinutes,
                 focusAreas: Array(selectedFocus).sorted(),
                 drillsDescription: description,
@@ -277,6 +297,7 @@ struct TrainingFormView: View {
                 notes: notes.isEmpty ? nil : notes
             ))
         }
+        WidgetSnapshotRefresher.refresh(context: context)
         saved = true
         if let onSaved {
             onSaved()

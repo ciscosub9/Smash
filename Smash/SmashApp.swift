@@ -14,11 +14,13 @@ struct SmashApp: App {
                 .tint(.accentColor)
                 .preferredColorScheme(AppearancePreference(rawValue: appearanceRaw)?.colorScheme)
                 .task {
+                    await store.verifyCloudAvailability()
                     // Demo content is a test-only aid; never seed it in a
                     // shipping build (Apple 2.5.19, no dormant features).
                     #if DEBUG
                     if CommandLine.arguments.contains("-sampleData") {
                         SampleData.seedIfNeeded(context: store.container.mainContext)
+                        WidgetSnapshotRefresher.refresh(context: store.container.mainContext)
                     }
                     #endif
                 }

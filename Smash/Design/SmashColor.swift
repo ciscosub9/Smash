@@ -3,38 +3,76 @@ import UIKit
 
 /// Shared semantic colours.
 ///
-/// The brand accent (`#34C759` light / `#30D158` dark) stays bright for fills
-/// such as buttons and badges. The `*Text` variants are darkened in light mode
-/// so small labels on white or tinted capsules meet WCAG AA contrast. Use the
-/// `Text` variants for foreground text and the brand accent for fills.
+/// The `*Text` colours meet WCAG AA in normal contrast and use a stronger
+/// palette when Increase Contrast is on. Use them for labels.
 enum SmashColor {
-    static let winText = dynamic(
-        light: (0x1B, 0x7F, 0x3B), // #1B7F3B — 5.3:1 on white
-        dark: (0x30, 0xD1, 0x58)   // #30D158
-    )
-    static let lossText = dynamic(
-        light: (0xC0, 0x27, 0x1E), // #C0271E — 5.7:1 on white
-        dark: (0xFF, 0x45, 0x3A)
-    )
-    static let warningText = dynamic(
-        light: (0xB2, 0x5E, 0x00), // #B25E00 — 5.0:1 on white
-        dark: (0xFF, 0x9F, 0x0A)
-    )
-    static let infoText = dynamic(
-        light: (0x00, 0x56, 0xCC), // #0056CC — 6.3:1 on white
-        dark: (0x0A, 0x84, 0xFF)
-    )
-    static let partnerText = dynamic(
-        light: (0x6A, 0x1B, 0x9A), // #6A1B9A — 8.2:1 on white
-        dark: (0xC7, 0x7B, 0xFF)
-    )
+    enum Token: Sendable {
+        case winText, lossText, warningText, infoText, partnerText
+    }
+
+    typealias RGB = (Int, Int, Int)
+
+    static let winText = color(.winText)
+    static let lossText = color(.lossText)
+    static let warningText = color(.warningText)
+    static let infoText = color(.infoText)
+    static let partnerText = color(.partnerText)
 
     /// Training is consistently blue everywhere (chart, chips, form, logger tile).
     static let training = infoText
 
-    private static func dynamic(light: (Int, Int, Int), dark: (Int, Int, Int)) -> Color {
+    nonisolated static func resolved(
+        _ token: Token,
+        style: UIUserInterfaceStyle,
+        contrast: UIAccessibilityContrast
+    ) -> RGB {
+        let palette = Self.palette(for: token)
+        let highContrast = contrast == .high
+        if style == .dark {
+            return highContrast ? palette.highDark : palette.dark
+        }
+        return highContrast ? palette.highLight : palette.light
+    }
+
+    private nonisolated static func palette(
+        for token: Token
+    ) -> (light: RGB, dark: RGB, highLight: RGB, highDark: RGB) {
+        switch token {
+        case .winText:
+            return (
+                light: (0x1B, 0x7F, 0x3B), dark: (0x30, 0xD1, 0x58),
+                highLight: (0x12, 0x52, 0x26), highDark: (0x7B, 0xF2, 0x9B)
+            )
+        case .lossText:
+            return (
+                light: (0xC0, 0x27, 0x1E), dark: (0xFF, 0x45, 0x3A),
+                highLight: (0x82, 0x16, 0x10), highDark: (0xFF, 0x7B, 0x73)
+            )
+        case .warningText:
+            return (
+                light: (0xB2, 0x5E, 0x00), dark: (0xFF, 0x9F, 0x0A),
+                highLight: (0x70, 0x39, 0x00), highDark: (0xFF, 0xC2, 0x66)
+            )
+        case .infoText:
+            return (
+                light: (0x00, 0x56, 0xCC), dark: (0x0A, 0x84, 0xFF),
+                highLight: (0x00, 0x38, 0x8A), highDark: (0x6B, 0xB4, 0xFF)
+            )
+        case .partnerText:
+            return (
+                light: (0x6A, 0x1B, 0x9A), dark: (0xC7, 0x7B, 0xFF),
+                highLight: (0x42, 0x0E, 0x66), highDark: (0xE4, 0xB8, 0xFF)
+            )
+        }
+    }
+
+    private nonisolated static func color(_ token: Token) -> Color {
         Color(uiColor: UIColor { traits in
-            let rgb = traits.userInterfaceStyle == .dark ? dark : light
+            let rgb = resolved(
+                token,
+                style: traits.userInterfaceStyle,
+                contrast: traits.accessibilityContrast
+            )
             return UIColor(red: CGFloat(rgb.0) / 255,
                            green: CGFloat(rgb.1) / 255,
                            blue: CGFloat(rgb.2) / 255,

@@ -12,6 +12,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(AppearancePreference.storageKey) private var appearanceRaw = AppearancePreference.dark.rawValue
     @AppStorage(TimePreference.storageKey) private var timeFormatRaw = TimePreference.Format.twelveHour.rawValue
+    @AppStorage(DashboardPeriod.storageKey) private var dashboardPeriodRaw = DashboardPeriod.Period.weekly.rawValue
 
     // App tour
     @State private var showTour = false
@@ -23,6 +24,7 @@ struct SettingsView: View {
     @State private var shareFile: ShareableFile?
 
     // Import
+    @State private var showRestoreOptions = false
     @State private var showImporter = false
     @State private var pendingEncrypted: Data?
     @State private var importPassword = ""
@@ -36,7 +38,10 @@ struct SettingsView: View {
 
     // Alerts
     @State private var importResult: String?
+    @State private var importedProfile = false
+    @State private var storageResult: String?
     @State private var errorMessage: String?
+    @State private var restoringICloud = false
 
     var body: some View {
         Group {
@@ -66,12 +71,9 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $shareFile) { file in
-            ActivityShareSheet(items: [file.url])
-        }
-        .onChange(of: shareFile) { oldFile, _ in
-            // The share sheet sets shareFile to nil when it dismisses: delete
-            // the previous temp export as soon as we're done with it.
-            if let oldFile { Self.removeBackup(at: oldFile.url) }
+            ActivityShareSheet(items: [file.url]) { _, _, _, _ in
+                Self.removeBackup(at: file.url)
+            }
         }
         .sheet(isPresented: $showTour) {
             AppTourView()
@@ -88,6 +90,7 @@ struct SettingsView: View {
         ) {
             SecureField("Password", text: $importPassword)
             Button("Import") { importEncrypted() }
+                .disabled(processingBackup)
             Button("Cancel", role: .cancel) { pendingEncrypted = nil }
         } message: {
             Text("Enter the password this backup was encrypted with.")
@@ -101,7 +104,20 @@ struct SettingsView: View {
         ) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("\(importResult ?? "")\n\nYour name, skill, avatar, colour and goal were restored from the backup.")
+            Text(importedProfile
+                 ? "\(importResult ?? "")\n\nYour profile and settings were restored from the backup."
+                 : (importResult ?? ""))
+        }
+        .alert(
+            "Storage updated",
+            isPresented: Binding(
+                get: { storageResult != nil },
+                set: { if !$0 { storageResult = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(storageResult ?? "")
         }
         .alert(
             "Something went wrong",
@@ -115,7 +131,7 @@ struct SettingsView: View {
             Text(errorMessage ?? "")
         }
         .confirmationDialog(
-            pendingStorageMode == .iCloud ? "Move data to iCloud?" : "Move data to this iPhone?",
+            pendingStorageMode == .iCloud ? "Move data to iCloud?" : "Move data to this device?",
             isPresented: Binding(
                 get: { pendingStorageMode != nil },
                 set: { if !$0 { pendingStorageMode = nil } }
@@ -125,7 +141,20 @@ struct SettingsView: View {
             Button("Move data") { performMigration() }
             Button("Cancel", role: .cancel) { pendingStorageMode = nil }
         } message: {
-            Text("Your play, training, matches and tournaments will be copied to \(pendingStorageMode?.label ?? "the other storage"). The two stores stay separate after this.")
+            Text("If \(pendingStorageMode?.label ?? "the other storage") is empty, your records and profile will be copied there once. Each storage then keeps its own records.")
+        }
+        .confirmationDialog(
+            "Restore from backup",
+            isPresented: $showRestoreOptions,
+            titleVisibility: .visible
+        ) {
+            Button("Import backup file") { showImporter = true }
+            Button(store.syncMode == .iCloud ? "Refresh iCloud profile" : "Restore from iCloud") { restoreFromICloud() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(store.syncMode == .iCloud
+                 ? "Import a file or refresh your profile and settings from iCloud."
+                 : "Import a file or restore your records, profile and settings from iCloud.")
         }
         .overlay {
             if migratingStorage || processingBackup {
@@ -162,6 +191,26 @@ struct SettingsView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
 
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Dashboard view")
+                    .font(.subheadline.weight(.medium))
+
+                Picker("Dashboard view", selection: Binding(
+                    get: { DashboardPeriod.Period(rawValue: dashboardPeriodRaw) ?? .weekly },
+                    set: { dashboardPeriodRaw = $0.rawValue }
+                )) {
+                    ForEach(DashboardPeriod.Period.allCases) { period in
+                        Text(period.label).tag(period)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+
+                Text("Changes the stat cards and chart.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
             Button {
                 showTour = true
             } label: {
@@ -186,21 +235,15 @@ struct SettingsView: View {
             }
             .pickerStyle(.inline)
             .labelsHidden()
-            .disabled(migratingStorage)
-
-            Text(store.syncMode.description)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+            .disabled(migratingStorage || processingBackup || restoringICloud)
         } header: {
             Text("Storage")
-        } footer: {
-            Text("Switching copies your current data to the selected storage so you can move between this device and iCloud without losing anything.")
         }
 
         if store.iCloudUnavailable {
             Section {
                 Label(
-                    "iCloud isn't available for Smash right now. Check that you're signed in to iCloud; if you built the app yourself, make sure the iCloud capability is enabled with your team.",
+                    "iCloud isn't available for Smash right now. Check that you're signed in to iCloud and try again.",
                     systemImage: "exclamationmark.triangle"
                 )
                 .font(.footnote)
@@ -225,9 +268,46 @@ struct SettingsView: View {
             defer { migratingStorage = false }
             do {
                 if let summary = try await store.migrate(to: mode, from: context) {
-                    importResult = "Moved to \(mode.label). \(summary.description)"
+                    storageResult = "Moved to \(mode.label). \(summary.description)"
                 } else if store.iCloudUnavailable {
-                    errorMessage = "iCloud isn't available for Smash right now. Your data stayed on \(store.syncMode.label)."
+                    errorMessage = store.lastStorageMessage
+                        ?? "iCloud isn't available for Smash right now. Your data stayed on \(store.syncMode.label)."
+                } else {
+                    storageResult = store.lastStorageMessage
+                        ?? "Switched to \(mode.label)."
+                }
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func restoreFromICloud() {
+        guard !migratingStorage && !processingBackup && !restoringICloud else { return }
+        guard store.syncMode != .iCloud else {
+            guard PlayerProfile.iCloudProfileAvailable else {
+                errorMessage = "iCloud isn't available for your profile right now."
+                return
+            }
+            PlayerProfile.setStorageMode(.iCloud, refreshFromCloud: true)
+            storageResult = "iCloud profile refreshed."
+            return
+        }
+        migratingStorage = true
+        restoringICloud = true
+        Task { @MainActor in
+            defer {
+                migratingStorage = false
+                restoringICloud = false
+            }
+            do {
+                if let summary = try await store.migrate(to: .iCloud, from: context, refreshProfile: true) {
+                    storageResult = "Restored from iCloud. \(summary.description)"
+                } else if store.iCloudUnavailable {
+                    errorMessage = store.lastStorageMessage
+                        ?? "iCloud isn't available right now. Your data stayed on \(store.syncMode.label)."
+                } else {
+                    storageResult = store.lastStorageMessage ?? "Restored from iCloud."
                 }
             } catch {
                 errorMessage = error.localizedDescription
@@ -254,17 +334,17 @@ struct SettingsView: View {
             }
             .disabled(passwordInvalid || processingBackup || migratingStorage)
             Button {
-                showImporter = true
+                showRestoreOptions = true
             } label: {
-                Label("Import Data", systemImage: "square.and.arrow.down")
+                Label("Restore from backup", systemImage: "square.and.arrow.down")
             }
             .disabled(processingBackup || migratingStorage)
         } header: {
             Text("Data")
         } footer: {
             Text(encryptExport
-                 ? "Exports a password-encrypted file (AES-256). Without the password, the data can't be recovered — keep it safe. Import adds records without replacing any, then restores your profile settings from the backup."
-                 : "Exports a readable JSON file you can share or archive. Import adds records without replacing any, then restores your name, skill, avatar, colour and goal from the backup.")
+                 ? "A password-encrypted backup of this storage: records, profile and settings. Without the password, it can't be recovered."
+                 : "A readable JSON backup of this storage: records, profile and settings.")
         }
     }
 
@@ -357,17 +437,19 @@ struct SettingsView: View {
         defer { if gotAccess { url.stopAccessingSecurityScopedResource() } }
 
         let values = try url.resourceValues(forKeys: [.fileSizeKey])
-        if let size = values.fileSize, size > BackupFormat.maxBackupBytes {
-            throw Backup.Failure(message: "That file is over 50 MB — too large to import.")
+        if let size = values.fileSize, size > BackupFormat.maxEncryptedBackupBytes {
+            throw Backup.Failure(message: "That file is too large to import.")
         }
         let data = try Data(contentsOf: url)
         if BackupCrypto.isEncrypted(data) {
             return .encrypted(data)
         }
+        // Plain files still use the smaller plaintext cap inside `prepare`.
         return .plaintext(try Backup.prepare(data))
     }
 
     private func importFrom(_ url: URL) {
+        importedProfile = false
         processingBackup = true
         Task { @MainActor in
             defer { processingBackup = false }
@@ -389,9 +471,9 @@ struct SettingsView: View {
     }
 
     private func importEncrypted() {
-        guard let data = pendingEncrypted else { return }
-        pendingEncrypted = nil
+        guard !processingBackup, let data = pendingEncrypted else { return }
         let password = importPassword
+        importedProfile = false
         processingBackup = true
         Task { @MainActor in
             defer { processingBackup = false }
@@ -400,7 +482,10 @@ struct SettingsView: View {
                     try Backup.prepare(BackupCrypto.decrypt(data, password: password))
                 }.value
                 try applyBackup(validated)
+                // Keep the payload on a wrong password so the user can retry.
+                pendingEncrypted = nil
             } catch {
+                importPassword = ""
                 errorMessage = error.localizedDescription
             }
         }
@@ -409,7 +494,10 @@ struct SettingsView: View {
     /// The only step that touches SwiftData and UserDefaults, after every
     /// byte has been decoded, bounded and validated.
     @MainActor private func applyBackup(_ validated: ValidatedBackup) throws {
-        importResult = try Backup.apply(validated, into: context).description
+        let summary = try Backup.apply(validated, into: context)
+        importResult = summary.description
+        importedProfile = summary.restoredProfile
+        WidgetSnapshotRefresher.refresh(context: context)
     }
 
 }
@@ -424,9 +512,12 @@ private struct ShareableFile: Identifiable, Equatable {
 /// The system share sheet, so exports can go to Files, AirDrop, Mail…
 private struct ActivityShareSheet: UIViewControllerRepresentable {
     let items: [Any]
+    let onComplete: (UIActivity.ActivityType?, Bool, [Any]?, (any Error)?) -> Void
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
+        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        controller.completionWithItemsHandler = onComplete
+        return controller
     }
 
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}

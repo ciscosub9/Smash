@@ -22,7 +22,7 @@ Smash keeps your badminton records on your device. Log court time (with the scor
 
 - Players. Keep a list of the people you play with. Pick one when you log a session or match and the name and level carry over. Partners come from the same list.
 
-- Court time and scoring. Log a date, start time and duration on court. Scoring lives inside the same form: choose 15-point or 21-point rally rules, continuous games or best-of-three, then add games, intensity, your opponent's level and a partner for doubles. Smash works out your win rate and how you do with each partner.
+- Court time and scoring. Log a date, start time and duration on court. Scoring lives inside the same form: 15-point and 21-point rules can be best-of-three or any number of games, while Continuous has no point cap and no best-of-three. Add games, intensity, your opponent's level and a partner for doubles. Smash works out your win rate and how you do with each partner.
 
 - Training. Add as many drills as you worked on, each with its own sets and difficulty, plus focus areas and notes on what to repeat next time. Pick a drill from the inline menu or type your own — there's no separate library to browse.
 
@@ -32,17 +32,19 @@ Smash keeps your badminton records on your device. Log court time (with the scor
 
 - Form rating. An Elo-style score built from your last 30 days. Everyone starts at 1400; wins lift it, losses pull it down, and beating a stronger player moves it more. It appears on the Dashboard and Profile.
 
-- Coach's Corner. Short, explainable reads from your recent matches — form, opponents, partnerships and game patterns — each with the evidence behind it and one practical next step. It never claims causation.
+- Coach's Corner. Short reads from your recent matches — form, opponents, partnerships and game patterns — with the matches behind each one and a practical next step.
 
 - Personalization. Appearance and 12- or 24-hour time. Goal cadence lives in Profile. A short tour runs once after setup and you can replay it whenever you like.
 
-- Backup and import. Export everything as JSON, encrypted with a password if you want. Importing adds records back without replacing anything already there, then restores your profile settings from the backup.
+- Backup and restore. Export everything as JSON, encrypted if you want. Restore from backup offers a local file or iCloud. A file adds records without replacing anything; iCloud reconnects your records, profile and settings.
 
 - Profile. Your avatar (a black badge with an icon you can tint), name and skill level, plus Settings, the policies, Support Smash and the version number.
 
 - Goals. Set a weekly or monthly target, like five sessions a week. The Dashboard counts play and training sessions toward it and lets you know when you hit it.
 
-No accounts, no analytics, no tracking. Your records are local by default; switch on iCloud in Settings if you want them on more than one device. Your profile (name, skill, avatar and goal) can also follow you through iCloud key-value storage when you're signed in.
+- Home Screen widgets. A medium stats widget puts your form rating across the top, with court time, matches and win rate below. The win rate card also shows the loss rate. A small goal widget shows progress toward your goal. Both follow the appearance you chose in Settings.
+
+No accounts, no analytics, no tracking. Your records are local by default; switch on iCloud in Settings if you want them on more than one device. Switching fills an empty storage once. After that the two stores keep their own records. In iCloud mode, your profile and settings (name, skill, avatar, goal, appearance, dashboard view and time format) follow you through iCloud key-value storage.
 
 ## Policies
 
@@ -58,7 +60,7 @@ Smash follows Apple's Human Interface Guidelines. Motion is spring-based and int
 
 ## Building
 
-You need Xcode 16+ and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+You need Xcode 26 or later with the iOS 26 SDK, plus [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`). App Store Connect requires that SDK.
 
 ```bash
 git clone https://github.com/ciscosub9/Smash.git
@@ -69,12 +71,16 @@ open Smash.xcodeproj
 
 Pick the **Smash** scheme and run it on an iPhone simulator with ⌘R. Tests run with ⌘U.
 
+Icon generators in `Scripts/` run locally with `swift Scripts/<name>.swift`. They aren't part of the app target.
+
+The app and widget share the App Group `group.com.smashapp.smash`. Enable that group on both App IDs in Apple Developer. The widget reads a small snapshot the app writes; it never opens the app's database.
+
 ### iCloud sync
 
-Sync uses CloudKit and needs the iCloud capability with your own development team.
+Sync uses CloudKit and needs your own development team.
 
-1. Open the generated project, then **Smash target → Signing & Capabilities**.
-2. Add your team. The container `iCloud.com.smashapp.smash` is already declared.
+1. Replace both `DEVELOPMENT_TEAM` values in `project.yml` with your team ID, then run `xcodegen generate` again.
+2. Both targets need the iCloud capability. The container `iCloud.com.smashapp.smash` is already declared.
 3. In the app, go to **Settings → Storage → iCloud**.
 
 If the capability isn't there, the app just stays on local storage.

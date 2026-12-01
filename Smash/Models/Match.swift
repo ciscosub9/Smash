@@ -138,9 +138,42 @@ nonisolated enum MatchLogic {
         )
     }
 
+    /// Display pairs with a slot for every recorded game, including a game
+    /// that exists on only one side. `zip` would silently drop that slot.
+    static func alignedGamePairs(
+        myGameScores: [Int],
+        opponentGameScores: [Int]
+    ) -> [(mine: Int, theirs: Int)] {
+        let aligned = alignedScores(
+            myGameScores: myGameScores,
+            opponentGameScores: opponentGameScores,
+            count: max(myGameScores.count, opponentGameScores.count)
+        )
+        return zip(aligned.mine, aligned.theirs).map { (mine: $0.0, theirs: $0.1) }
+    }
+
+    /// Game pairs safe to show. Best-of-three records keep three slots even
+    /// when the match finished in two, so trailing unplayed 0–0 slots must not
+    /// appear as a drawn game. An interior 0–0 is kept because a later game
+    /// was actually played.
+    static func displayGamePairs(
+        myGameScores: [Int],
+        opponentGameScores: [Int]
+    ) -> [(mine: Int, theirs: Int)] {
+        var pairs = alignedGamePairs(
+            myGameScores: myGameScores,
+            opponentGameScores: opponentGameScores
+        )
+        while let last = pairs.last, last.mine == 0, last.theirs == 0 {
+            pairs.removeLast()
+        }
+        return pairs
+    }
+
     /// Overall match outcome.
     ///
-    /// - Single game / continuous: decided by the one game's points.
+    /// - Any number of games, including continuous: decided by games won. Tied
+    ///   games stay a draw, even when one side scored more points overall.
     /// - Best of 3: decided by games won. If games won are equal
     ///   (e.g. the third game was not played), the played games so far
     ///   decide via points won across games.
@@ -191,7 +224,7 @@ nonisolated enum MatchLogic {
     /// earlier must not already have been a winning score: 30–12 and 25–15
     /// are not possible finishes. At the cap the loser has to be one or two
     /// points behind (30–29 or 30–28; 21–20 or 21–19).
-    /// `0 – 0` is an unplayed game, valid inside a best-of-three.
+    /// `0 – 0` is an unplayed game and can appear in either format.
     static func isValidGame(
         myPoints: Int,
         opponentPoints: Int,
@@ -314,12 +347,27 @@ nonisolated enum MatchLogic {
         ) == nil
     }
 
+    /// Win/loss/draw counts in one pass. Draws remain part of every total.
+    static func outcomeCounts(of matches: [Match]) -> (wins: Int, losses: Int, draws: Int) {
+        var wins = 0
+        var losses = 0
+        var draws = 0
+        for match in matches {
+            switch outcome(match) {
+            case .win: wins += 1
+            case .loss: losses += 1
+            case .draw: draws += 1
+            }
+        }
+        return (wins, losses, draws)
+    }
+
     /// Win rate across a set of matches, as a fraction in 0...1.
     /// Draws count as non-wins in the denominator.
     static func winRate(of matches: [Match]) -> Double {
         guard !matches.isEmpty else { return 0 }
-        let wins = matches.filter { outcome($0) == .win }.count
-        return Double(wins) / Double(matches.count)
+        let counts = outcomeCounts(of: matches)
+        return Double(counts.wins) / Double(matches.count)
     }
 
     /// Outcome of a single match instance.

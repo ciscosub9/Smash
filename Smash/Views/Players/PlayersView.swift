@@ -13,6 +13,7 @@ struct PlayersView: View {
     @State private var showAdd = false
     @State private var editing: Player?
     @State private var detailFor: Player?
+    @State private var playerToDelete: Player?
 
     /// Empty-state glyph follows Dynamic Type instead of staying 32pt.
     @ScaledMetric(relativeTo: .body) private var emptyGlyphSize: CGFloat = 32
@@ -56,7 +57,7 @@ struct PlayersView: View {
                                 record: record(for: player, from: records),
                                 onDetail: { detailFor = player },
                                 onEdit: { editing = player },
-                                onDelete: { delete(player) }
+                                onDelete: { playerToDelete = player }
                             )
                             .swipeActions(edge: .leading) {
                                 Button { editing = player } label: {
@@ -65,7 +66,7 @@ struct PlayersView: View {
                                 .tint(.blue)
                             }
                             .swipeActions(edge: .trailing) {
-                                Button(role: .destructive) { delete(player) } label: {
+                                Button(role: .destructive) { playerToDelete = player } label: {
                                     Label("Delete", systemImage: "trash")
                                 }
                             }
@@ -95,15 +96,28 @@ struct PlayersView: View {
             .navigationDestination(item: $detailFor) { player in
                 PlayerSessionsView(player: player)
             }
+            .alert(
+                "Delete this player?",
+                isPresented: Binding(
+                    get: { playerToDelete != nil },
+                    set: { if !$0 { playerToDelete = nil } }
+                ),
+                presenting: playerToDelete
+            ) { player in
+                Button("Cancel", role: .cancel) {}
+                Button("Delete", role: .destructive) { delete(player) }
+            } message: { player in
+                Text("This removes \(player.name) from saved players. Past sessions and matches keep their names.")
+            }
         }
     }
 
     /// A single pass builds every player's record. A match counts once per
-    /// distinct name, whether that name is the opponent or the partner.
+    /// distinct name, including a doubles name stored as "Alice & Bob".
     private var recordsByName: [String: Record] {
         var grouped: [String: [Match]] = [:]
         for match in matches {
-            for name in Set([match.opponent, match.partner].filter { !$0.isEmpty }) {
+            for name in SessionGrouping.normalizedNames([match.opponent, match.partner]) {
                 grouped[name, default: []].append(match)
             }
         }
@@ -120,13 +134,15 @@ struct PlayersView: View {
     }
 
     private func record(for player: Player, from records: [String: Record]) -> Record {
-        records[player.name] ?? Record(label: player.name, wins: 0, losses: 0, draws: 0)
+        let key = SessionGrouping.normalizedNames([player.name]).first ?? player.name
+        return records[key] ?? Record(label: player.name, wins: 0, losses: 0, draws: 0)
     }
 
     private func delete(_ player: Player) {
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) {
             context.delete(player)
         }
+        playerToDelete = nil
     }
 }
 
@@ -185,12 +201,12 @@ private struct PlayerCard: View {
             Divider()
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Games")
+                Text("Matches")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
 
                 HStack(alignment: .firstTextBaseline) {
-                    stat(value: "\(record.total)", label: "Completed games")
+                    stat(value: "\(record.total)", label: "Played")
                     Spacer()
                     stat(value: record.winRate.formatted(.percent.precision(.fractionLength(0))), label: "Win rate")
                     Spacer()
@@ -222,74 +238,85 @@ struct PlayerSessionsView: View {
     let player: Player
     @Query(sort: \Match.date, order: .reverse) private var matches: [Match]
     @Query(sort: \PlaySession.date, order: .reverse) private var playSessions: [PlaySession]
+    @State private var editingPlay: PlaySession?
 
     /// Empty-state glyph follows Dynamic Type instead of staying 32pt.
     @ScaledMetric(relativeTo: .body) private var emptyGlyphSize: CGFloat = 32
 
-    private var playerMatches: [Match] {
-        matches.filter { $0.opponent == player.name || $0.partner == player.name }
+    /// The same one-card-per-action view as the Sessions tab, filtered to the
+    /// matches and play sessions involving this player.
+    private var items: [SessionItem] {
+        SessionGrouping.items(playSessions: playSessions, matches: matches)
+            .filter { involvesPlayer($0) }
     }
 
-    private var playerPlay: [PlaySession] {
-        playSessions.filter { $0.opponents.contains(player.name) }
+    private func involvesPlayer(_ item: SessionItem) -> Bool {
+        switch item {
+        case .play(let session, let match):
+            if SessionGrouping.references(player.name, in: session.opponents) { return true }
+            guard let match else { return false }
+            return SessionGrouping.references(player.name, in: [match.opponent, match.partner])
+        case .match(let match):
+            return SessionGrouping.references(player.name, in: [match.opponent, match.partner])
+        case .training:
+            return false
+        }
     }
 
     var body: some View {
-        List {
-            if playerMatches.isEmpty && playerPlay.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "figure.play")
-                        .font(.system(size: emptyGlyphSize))
-                        .foregroundStyle(.secondary)
-                    Text("No sessions yet")
-                        .font(.headline)
-                    Text("Sessions with \(player.name) show up here once you log them.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 24)
-            } else {
-                if !playerMatches.isEmpty {
-                    Section("Matches") {
-                        ForEach(playerMatches) { match in
-                            NavigationLink(value: match) {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("\(match.discipline.label) · Me vs \(match.opponent)")
-                                            .font(.subheadline.weight(.medium))
-                                        Text(AppFormat.dateTime(match.date))
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    OutcomeBadge(outcome: MatchLogic.outcome(match))
-                                }
-                            }
-                        }
-                    }
-                }
-                if !playerPlay.isEmpty {
-                    Section("Play sessions") {
-                        ForEach(playerPlay) { session in
-                            HStack {
-                                Label(AppFormat.duration(minutes: session.durationMinutes), systemImage: "clock")
-                                    .font(.subheadline)
-                                Spacer()
-                                Text(AppFormat.dateTime(session.date))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 16) {
+                if items.isEmpty {
+                    emptyState
+                } else {
+                    ForEach(items) { item in
+                        card(for: item)
                     }
                 }
             }
+            .padding()
         }
-        .listStyle(.insetGrouped)
+        .background(Color(.systemGroupedBackground))
         .navigationTitle(player.name)
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: Match.self) { MatchDetailView(match: $0) }
+        .sheet(item: $editingPlay) { PlayFormView(session: $0) }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "figure.play")
+                .font(.system(size: emptyGlyphSize))
+                .foregroundStyle(.secondary)
+            Text("No sessions yet")
+                .font(.headline)
+            Text("Sessions with \(player.name) show up here once you log them.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 40)
+    }
+
+    @ViewBuilder
+    private func card(for item: SessionItem) -> some View {
+        switch item {
+        case .play(let session, let match):
+            Button { editingPlay = session } label: {
+                SessionCardLabel { PlaySessionRow(session: session, linkedMatch: match) }
+            }
+            .buttonStyle(.plain)
+            .cardStyle()
+        case .match(let match):
+            NavigationLink(value: match) {
+                SessionCardLabel { MatchRow(match: match) }
+            }
+            .buttonStyle(.plain)
+            .cardStyle()
+        case .training:
+            EmptyView()
+        }
     }
 }
 

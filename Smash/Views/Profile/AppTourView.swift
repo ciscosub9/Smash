@@ -18,7 +18,7 @@ struct AppTourView: View {
 
     private let pages: [Page] = [
         Page(symbol: "square.grid.2x2", title: "Your dashboard",
-             message: "Court time, streaks, win rate and goal progress sit on one screen. Your avatar is in the top-left, with your profile and settings behind it.",
+             message: "Court time, win rate and goal progress sit on one screen. Your avatar is in the top-left, with your profile and settings behind it.",
              tint: SmashColor.winText),
         Page(symbol: "figure.play", title: "Sessions",
              message: "Tap the plus button to log Singles, Doubles or Training. The score goes in the same form as your court time. Everything lands in one Sessions list, newest first.",
@@ -27,10 +27,10 @@ struct AppTourView: View {
              message: "Save the people you play with and their levels. Pick them when you log a match, as an opponent or a partner.",
              tint: SmashColor.infoText),
         Page(symbol: "medal", title: "Tournaments",
-             message: "Group matches under an event, note your placement, and keep the tactics that worked for next time.",
+             message: "Record the events you play, note your placement, and keep the tactics that worked for next time.",
              tint: SmashColor.warningText),
         Page(symbol: "person.crop.circle", title: "Make it yours",
-             message: "Settings lives in your profile. Pick light, dark, or system appearance, a 12- or 24-hour clock, and how often your goal resets.",
+             message: "Set your goal in Profile. Settings → Personalization has appearance, clock format and Dashboard view.",
              tint: SmashColor.infoText),
     ]
 

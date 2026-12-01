@@ -12,7 +12,7 @@ Add the people you play with here, with an optional level and a note. When you l
 
 ## Play
 
-The Court time form holds both the session and its score. Date defaults to today, Start time follows your 12- or 24-hour setting, and Duration on Court is a whole number of hours. Game Record holds the point system, format, intensity and opponent; doubles also asks for a partner. Tap Edit score for the point wheels, and add a row for every game in continuous play. Pick an opponent before saving. Court time and training are counted as sessions in your weekly chart and toward your activity goal — the chart is "in number of sessions", not minutes.
+The Court time form holds both the session and its score. Date defaults to today, Start time follows your 12- or 24-hour setting, and Duration on Court is a whole number of hours. Game Record holds the point system, intensity and opponent; 15-point and 21-point matches also offer Best of 3 or Any number of games, while Continuous fixes the format to Continuous games. Doubles also asks for a partner. Tap Edit score for the point wheels, and add a row for every game played. Pick an opponent before saving. Court time and training are counted as sessions in your weekly chart and toward your activity goal — the chart is "in number of sessions", not minutes.
 
 ## Training
 
@@ -20,18 +20,17 @@ Record your drill sessions. Add as many drills as you worked on — pick each on
 
 ## Matches
 
-Scored matches are entered inside the Court time form, not in a separate tab. Score continuous games or a best-of-three, with two point systems:
+Scored matches are entered inside the Court time form, not in a separate tab. With 21-point or 15-point rules, choose Best of 3 or Any number of games. Pick Continuous when you want no point cap; it always uses Continuous games.
 
 - **21-point rally scoring** — win by 2, capped at 30. A 30–29 finish is valid; 21–20 isn't.
 - **15-point scoring** — win by 2, capped at 21. A 21–20 finish is valid.
-
-Continuous games has no fixed game count, so add a row for every game you played.
+- **Continuous** — no score cap and no best-of-three. Add a row for every game you played.
 
 Add intensity and your opponent's level. In doubles and mixed doubles you can add your partner too, and Smash keeps your record together. Win rate works itself out.
 
 ## Tournaments
 
-Group matches under an event. Track your round-robin, knockout or league record, your placement, and notes for next time.
+Record the events you play. Track the format, your placement and notes for next time.
 
 ## Dashboard
 
@@ -39,7 +38,15 @@ See sessions this week, matches, win rate and loss rate in four cards, then goal
 
 **Form rating** is an Elo-style score built from your last 30 days of matches. Everyone starts at 1400. Wins lift it, losses drop it, and beating a stronger player moves it more than beating a beginner. You'll find it on the Dashboard and under **Profile → Form rating**.
 
-**Coach's Corner** sits above the chart on the Dashboard. It picks out a handful of readable patterns from your recent matches — form, opponents, partnerships and game types — and shows the matches behind each one with a suggested thing to try. It's a prompt to think about your game, not a verdict on it.
+**Coach's Corner** sits above the chart on the Dashboard. It picks out patterns from your recent matches — form, opponents, partnerships and game types — and shows the matches behind each one with a suggested thing to try.
+
+## Widgets
+
+Add a widget from the Home Screen. **Smash stats** is a medium widget with your form rating across the top, like your profile card, and court time, matches and win rate in the row below. The win rate tile also shows the loss rate. **Smash goal** is a small widget with play and training sessions against your weekly or monthly goal.
+
+The widget follows the appearance you chose in Settings. Dark and Light stay fixed; System follows the device.
+
+Smash writes a small snapshot when the app opens, goes to the background, or when you change the period, goal or appearance. The widgets read that snapshot. They don't open your records or send anything anywhere.
 
 ## Personalization
 
@@ -51,7 +58,7 @@ Goal cadence (off, weekly or monthly) is under Profile.
 
 ## Your data
 
-Everything is local by default, or in your own iCloud account if you switch sync on. Export a JSON backup from Settings at any time and encrypt it with a password if you like. Importing adds records without replacing anything already there, then restores your name, skill, avatar, colour and goal from the backup. The [Privacy Policy](PRIVACY.md) has the details.
+Everything is local by default, or in your own iCloud account if you switch sync on. Switching Storage fills an empty store once; each store then keeps its own records. Export a JSON backup from Settings at any time, encrypted if you like. **Restore from backup** gives you two choices: import a local backup file, which adds records, or restore from iCloud. If you're already on iCloud, the second option refreshes your profile instead. Each restores your profile and settings when the backup or iCloud account has them. The [Privacy Policy](PRIVACY.md) has the details.
 
 ## Support
 

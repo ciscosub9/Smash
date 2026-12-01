@@ -2,7 +2,7 @@ import SwiftUI
 
 /// User-controlled appearance override. Smash opens in dark mode and the
 /// player can switch to light or system appearance any time.
-enum AppearancePreference: String, CaseIterable, Identifiable {
+nonisolated enum AppearancePreference: String, CaseIterable, Identifiable {
     case system
     case light
     case dark
@@ -26,4 +26,9 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
     }
 
     static let storageKey = "AppearancePreference"
+
+    static var current: AppearancePreference {
+        UserDefaults.standard.string(forKey: storageKey)
+            .flatMap(AppearancePreference.init(rawValue:)) ?? .dark
+    }
 }

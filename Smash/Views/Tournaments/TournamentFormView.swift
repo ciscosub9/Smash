@@ -15,6 +15,7 @@ struct TournamentFormView: View {
     @State private var saved = false
     @State private var isSaving = false
     @State private var didPopulate = false
+    @State private var confirmDelete = false
 
     private let editing: Tournament?
 
@@ -42,10 +43,10 @@ struct TournamentFormView: View {
                 }
 
                 Section {
-                    DatePicker("Starts", selection: $startDate, in: ...Date.now, displayedComponents: .date)
+                    DatePicker("Starts", selection: $startDate, displayedComponents: .date)
                     Toggle("Multi-day", isOn: $hasEndDate)
                     if hasEndDate {
-                        DatePicker("Ends", selection: $endDate, in: startDate...Date.now, displayedComponents: .date)
+                        DatePicker("Ends", selection: $endDate, in: startDate..., displayedComponents: .date)
                     }
                 } header: {
                     Text("Dates")
@@ -66,6 +67,14 @@ struct TournamentFormView: View {
                 } header: {
                     Text("Strategy notes")
                 }
+
+                if editing != nil {
+                    Section {
+                        Button(role: .destructive) { confirmDelete = true } label: {
+                            Label("Delete tournament", systemImage: "trash")
+                        }
+                    }
+                }
             }
             .formStyle(.grouped)
             .navigationTitle(editing == nil ? "New tournament" : "Edit tournament")
@@ -80,6 +89,12 @@ struct TournamentFormView: View {
                         .fontWeight(.semibold)
                 }
             }
+            .alert("Delete this tournament?", isPresented: $confirmDelete) {
+                Button("Cancel", role: .cancel) {}
+                Button("Delete", role: .destructive) { deleteTournament() }
+            } message: {
+                Text("Its matches stay in your match history but no longer belong to a tournament.")
+            }
             .sensoryFeedback(.success, trigger: saved)
             .onAppear(perform: populate)
         }
@@ -92,7 +107,7 @@ struct TournamentFormView: View {
     private var typeSummary: String {
         switch type {
         case .roundRobin:
-            "Everyone plays everyone — the most wins takes the title."
+            "Everyone plays everyone. Whoever wins the most matches takes the title."
         case .knockout:
             "Lose once and you're out."
         case .league:
@@ -109,13 +124,12 @@ struct TournamentFormView: View {
         didPopulate = true
         name = editing.name
         type = editing.type
-        // Imported records can hold future or reversed dates; normalise them
-        // before they reach a constrained DatePicker.
-        let today = Date.now
-        startDate = min(editing.startDate, today)
+        // Imported records can hold reversed dates; keep the start and push a
+        // bad end forward so both fit the picker's ordering.
+        startDate = editing.startDate
         if let end = editing.endDate {
             hasEndDate = true
-            endDate = min(max(end, startDate), today)
+            endDate = max(end, startDate)
         }
         placement = editing.placement
         strategyNotes = editing.strategyNotes ?? ""
@@ -125,8 +139,8 @@ struct TournamentFormView: View {
         guard !isSaving else { return }
         isSaving = true
         let trimmedName = name.trimmingCharacters(in: .whitespaces)
-        let start = min(startDate, Date.now)
-        let end = hasEndDate ? min(max(endDate, start), Date.now) : nil
+        let start = startDate
+        let end = hasEndDate ? max(endDate, start) : nil
 
         if let editing {
             editing.name = trimmedName
@@ -146,6 +160,12 @@ struct TournamentFormView: View {
             ))
         }
         saved = true
+        dismiss()
+    }
+
+    private func deleteTournament() {
+        guard let editing else { return }
+        context.delete(editing)
         dismiss()
     }
 }

@@ -155,6 +155,54 @@ struct MatchLogicTests {
         #expect(MatchLogic.winRate(of: matches) == 0.5)
     }
 
+    // MARK: Display pairs
+
+    @Test("Display pairs hide trailing unplayed games")
+    func displayPairsTrimUnplayedGames() {
+        let pairs = MatchLogic.displayGamePairs(
+            myGameScores: [21, 21, 0],
+            opponentGameScores: [15, 18, 0]
+        )
+        #expect(pairs.count == 2)
+        #expect(pairs[0].mine == 21)
+        #expect(pairs[1].theirs == 18)
+    }
+
+    @Test("Display pairs keep an interior zero-zero game")
+    func displayPairsKeepInteriorGame() {
+        let pairs = MatchLogic.displayGamePairs(
+            myGameScores: [21, 0, 15],
+            opponentGameScores: [15, 0, 12]
+        )
+        #expect(pairs.count == 3)
+    }
+
+    // MARK: Format switching
+
+    @Test("Leaving best of three keeps the games already entered")
+    func leavingBestOfThreeKeepsGames() {
+        let counts = MatchFormat.gameCounts(
+            switchingTo: .singleGame,
+            from: .bestOf3,
+            gameCount: 3,
+            continuousGameCount: 1
+        )
+        #expect(counts.gameCount == 3)
+        #expect(counts.continuousGameCount == 3)
+    }
+
+    @Test("Returning to best of three remembers the open-ended game count")
+    func returningToBestOfThreeRemembersGames() {
+        let counts = MatchFormat.gameCounts(
+            switchingTo: .bestOf3,
+            from: .singleGame,
+            gameCount: 5,
+            continuousGameCount: 5
+        )
+        #expect(counts.gameCount == 3)
+        #expect(counts.continuousGameCount == 5)
+    }
+
     // MARK: Helpers
 
     private func makeMatch(my: [Int], opp: [Int]) -> Match {
@@ -254,6 +302,13 @@ struct ScoreValidationTests {
         #expect(MatchLogic.isValidGame(myPoints: 57, opponentPoints: 41, pointSystem: .continuous))
         #expect(MatchLogic.isValidGame(myPoints: 3, opponentPoints: 0, pointSystem: .continuous))
         #expect(MatchLogic.isValidGame(myPoints: 0, opponentPoints: 0, pointSystem: .points21))
+    }
+
+    @Test("Only fixed point systems offer best-of-three")
+    func continuousHasNoBestOfThree() {
+        #expect(!PointSystem.continuous.supportsBestOf3)
+        #expect(PointSystem.points15.supportsBestOf3)
+        #expect(PointSystem.points21.supportsBestOf3)
     }
 
     @Test("Best of 3: an unplayed third game is allowed")
@@ -363,5 +418,69 @@ struct ScoreValidationTests {
         )
         #expect(negative?.contains("negative") == true)
         #expect(negative?.contains("at least 21") == false)
+    }
+}
+
+@Suite("Score editor slot invariants")
+struct ScoreSlotsTests {
+    /// A wheel picker traps if it is built for a row whose score slot is
+    /// missing. Every transition must leave the arrays at least as long as
+    /// the exposed row count.
+    private func expectSafe(_ slots: (gameCount: Int, myScores: [Int], opponentScores: [Int])) {
+        #expect(slots.gameCount <= slots.myScores.count)
+        #expect(slots.gameCount <= slots.opponentScores.count)
+        #expect(ScoreSlots.safeRowCount(
+            gameCount: slots.gameCount,
+            myScores: slots.myScores,
+            opponentScores: slots.opponentScores
+        ) == slots.gameCount)
+    }
+
+    @Test("Adding a game grows both arrays before the row count")
+    func addingGame() {
+        let slots = ScoreSlots.addingGame(gameCount: 3, myScores: [1, 2, 3], opponentScores: [4, 5, 6])
+        #expect(slots.gameCount == 4)
+        #expect(slots.myScores == [1, 2, 3, 0])
+        #expect(slots.opponentScores == [4, 5, 6, 0])
+        expectSafe(slots)
+    }
+
+    @Test("Removing a game never leaves a row without a slot")
+    func removingGame() {
+        let slots = ScoreSlots.removingGame(gameCount: 4, myScores: [1, 2, 3, 0], opponentScores: [4, 5, 6, 0])
+        #expect(slots.gameCount == 3)
+        #expect(slots.myScores == [1, 2, 3])
+        expectSafe(slots)
+    }
+
+    @Test("Switching to a longer continuous game list pads first")
+    func resizing() {
+        let slots = ScoreSlots.resizing(to: 6, myScores: [21, 18, 0], opponentScores: [15, 21, 0])
+        #expect(slots.gameCount == 6)
+        #expect(slots.myScores == [21, 18, 0, 0, 0, 0])
+        expectSafe(slots)
+    }
+
+    @Test("Loading a stored match pads short score arrays")
+    func loading() {
+        let slots = ScoreSlots.loaded(gameCount: 5, myScores: [11], opponentScores: [])
+        #expect(slots.gameCount == 5)
+        #expect(slots.myScores == [11, 0, 0, 0, 0])
+        #expect(slots.opponentScores == [0, 0, 0, 0, 0])
+        expectSafe(slots)
+    }
+
+    @Test("A stale index outside the arrays is never rendered")
+    func staleIndexIsClamped() {
+        let rows = ScoreSlots.safeRowCount(gameCount: 5, myScores: [0, 0, 0], opponentScores: [0, 0, 0])
+        #expect(rows == 3)
+    }
+
+    @Test("Game count stops at twenty")
+    func gameLimit() {
+        let values = Array(repeating: 0, count: ScoreSlots.maxGames)
+        let slots = ScoreSlots.addingGame(gameCount: ScoreSlots.maxGames, myScores: values, opponentScores: values)
+        #expect(slots.gameCount == ScoreSlots.maxGames)
+        expectSafe(slots)
     }
 }

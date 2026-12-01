@@ -5,14 +5,17 @@ struct MatchDetailView: View {
     @Bindable var match: Match
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.tabSelection) private var tabSelection
     @State private var showEdit = false
+    @State private var editingTournament: Tournament?
     @State private var confirmDelete = false
 
-    /// Imported or hand-edited backups can have unequal score arrays. Only
-    /// show pairs that exist in both, so indexing can never go out of bounds.
-    private var pairedGameCount: Int {
-        min(match.myGameScores.count, match.opponentGameScores.count)
+    /// Aligned pairs with unplayed trailing slots removed. Unequal arrays are
+    /// padded, and a straight-games best-of-three still stores a third slot.
+    private var displayPairs: [(mine: Int, theirs: Int)] {
+        MatchLogic.displayGamePairs(
+            myGameScores: match.myGameScores,
+            opponentGameScores: match.opponentGameScores
+        )
     }
 
     var body: some View {
@@ -27,12 +30,12 @@ struct MatchDetailView: View {
             }
 
             Section("Score") {
-                ForEach(0..<pairedGameCount, id: \.self) { index in
+                ForEach(Array(displayPairs.enumerated()), id: \.offset) { index, pair in
                     HStack {
                         Text("Game \(index + 1)")
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Text(match.gameDescription(index))
+                        Text("\(pair.mine) – \(pair.theirs)")
                             .font(.system(.body, design: .rounded, weight: .semibold))
                             .monospacedDigit()
                     }
@@ -50,16 +53,15 @@ struct MatchDetailView: View {
                     LabeledContent("Opponent level", value: level.label)
                 }
                 LabeledContent("Discipline", value: match.discipline.label)
-                LabeledContent("Format", value: match.format.label)
+                LabeledContent("Format", value: match.format.label(for: match.pointSystem))
                 if let intensity = match.intensity {
                     LabeledContent("Intensity", value: intensity.label)
                 }
                 if let tournament = match.tournament {
-                    NavigationLink {
-                        TournamentDetailView(tournament: tournament)
-                    } label: {
+                    Button { editingTournament = tournament } label: {
                         LabeledContent("Tournament", value: tournament.name)
                     }
+                    .buttonStyle(.plain)
                 }
             }
 
@@ -84,9 +86,11 @@ struct MatchDetailView: View {
         .sheet(isPresented: $showEdit) {
             PlayFormView(match: match) {
                 showEdit = false
-                tabSelection.wrappedValue = .sessions
                 dismiss()
             }
+        }
+        .sheet(item: $editingTournament) { tournament in
+            TournamentFormView(tournament: tournament)
         }
         .confirmationDialog(
             "Delete this match?",
@@ -95,6 +99,7 @@ struct MatchDetailView: View {
         ) {
             Button("Delete match", role: .destructive) {
                 context.delete(match)
+                WidgetSnapshotRefresher.refresh(context: context)
                 dismiss()
             }
         } message: {

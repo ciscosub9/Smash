@@ -25,6 +25,7 @@ struct CoachInsightsTests {
         partner: String = "",
         discipline: Discipline = .singles,
         format: MatchFormat = .bestOf3,
+        pointSystem: PointSystem = .points21,
         mine: [Int] = [21, 21],
         theirs: [Int] = [15, 15],
         now: Date = .now
@@ -34,6 +35,7 @@ struct CoachInsightsTests {
             opponent: opponent,
             partner: partner,
             discipline: discipline,
+            pointSystem: pointSystem,
             format: format,
             myGameScores: mine,
             opponentGameScores: theirs,
@@ -108,6 +110,30 @@ struct CoachInsightsTests {
         #expect(decider != nil)
         #expect(decider?.tone == .clutch)
         #expect(decider?.observation.contains("straight games") == true)
+    }
+
+    @Test("Continuous records never trigger the best-of-three decider insight")
+    func continuousBestOfThreeDoesNotTriggerDeciderInsight() {
+        let now = Date.now
+        var matches: [Match] = []
+        for index in 0..<3 {
+            matches.append(match(-index - 1, opponent: "Straight\(index)", mine: [21, 21], theirs: [15, 18], now: now))
+        }
+        for index in 0..<3 {
+            let mine = index == 0 ? [21, 18, 21] : [21, 19, 16]
+            let theirs = index == 0 ? [18, 21, 19] : [19, 21, 21]
+            matches.append(match(
+                -index - 4,
+                opponent: "Close\(index)",
+                pointSystem: .continuous,
+                mine: mine,
+                theirs: theirs,
+                now: now
+            ))
+        }
+
+        let insights = CoachInsights.insights(matches: matches, now: now, calendar: calendar)
+        #expect(insights.contains(where: { $0.id == "decider" }) == false)
     }
 
     @Test("Named partners produce a pairing insight, singles partners do not")

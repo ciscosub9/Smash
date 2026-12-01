@@ -223,6 +223,27 @@ nonisolated struct BackupBundle: Codable, Sendable {
     var tournaments: [TournamentSnapshot] = []
     var matches: [MatchSnapshot] = []
     var players: [PlayerSnapshot] = []
+
+    init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case formatVersion, exportedAt, player
+        case playSessions, trainingSessions, tournaments, matches, players
+    }
+
+    /// Snapshots from older versions omit keys added later. Defaults only apply
+    /// when decoding is written by hand, so every key is optional here.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        formatVersion = try values.decodeIfPresent(Int.self, forKey: .formatVersion) ?? 1
+        exportedAt = try values.decodeIfPresent(Date.self, forKey: .exportedAt) ?? Date()
+        player = try values.decodeIfPresent(PlayerProfileSnapshot.self, forKey: .player)
+        playSessions = try values.decodeIfPresent([PlaySessionSnapshot].self, forKey: .playSessions) ?? []
+        trainingSessions = try values.decodeIfPresent([TrainingSessionSnapshot].self, forKey: .trainingSessions) ?? []
+        tournaments = try values.decodeIfPresent([TournamentSnapshot].self, forKey: .tournaments) ?? []
+        matches = try values.decodeIfPresent([MatchSnapshot].self, forKey: .matches) ?? []
+        players = try values.decodeIfPresent([PlayerSnapshot].self, forKey: .players) ?? []
+    }
 }
 
 /// A fully decoded, bounds-checked snapshot. Created off the main actor by
@@ -234,6 +255,7 @@ nonisolated struct ValidatedBackup: Sendable {
     var tournaments: [TournamentSnapshot] = []
     var matches: [MatchSnapshot] = []
     var players: [PlayerSnapshot] = []
+    var droppedGames = 0
 }
 
 // MARK: - Encryption
@@ -303,10 +325,15 @@ nonisolated enum BackupCrypto {
     }
 
     static func decrypt(_ data: Data, password: String) throws -> Data {
-        guard data.count <= BackupFormat.maxBackupBytes else {
-            throw Backup.Failure(message: "This backup file is too large to import (over 50 MB).")
+        guard data.count <= BackupFormat.maxEncryptedBackupBytes else {
+            throw Backup.Failure(message: "This backup file is too large to import.")
         }
-        let file = try JSONDecoder().decode(EncryptedFile.self, from: data)
+        let file: EncryptedFile
+        do {
+            file = try JSONDecoder().decode(EncryptedFile.self, from: data)
+        } catch {
+            throw Backup.Failure(message: "This isn't a password-protected Smash backup.")
+        }
         let payload = file.smashEncryptedBackup
 
         guard payload.iterations >= minIterations, payload.iterations <= maxIterations else {
@@ -389,13 +416,16 @@ nonisolated enum BackupCrypto {
 
 /// Shared limits and encoder used by `BackupCrypto` and `Backup`.
 nonisolated enum BackupFormat {
-    /// Plaintext and encrypted backup files are rejected above this size.
+    /// A backup's records, profile and plaintext JSON are capped here.
     static let maxBackupBytes = 50 * 1024 * 1024
+    /// Encrypted files are base64, so a maximum-size backup grows by about a
+    /// third. The import cap has to cover the largest file `encrypt` can make.
+    static let maxEncryptedBackupBytes = 70 * 1024 * 1024
     static let maxRecordsPerKind = 50_000
     static let maxTotalRecords = 100_000
     static let maxDurationMinutes = 365 * 24 * 60
     static let maxGamesPerMatch = 100
-    /// The forms cap continuous play at 20 games. Best-of-three uses three.
+    /// The forms allow any number of games up to 20. Best-of-three uses three.
     static let maxContinuousGames = 20
     static let maxPointsPerGame = 1_000
     static let maxDrillsPerSession = 50
@@ -420,6 +450,9 @@ nonisolated struct ImportSummary: Equatable, Sendable {
     var tournaments = 0
     var matches = 0
     var players = 0
+    var reusedTournaments = 0
+    var droppedGames = 0
+    var restoredProfile = false
 
     var description: String {
         var parts: [String] = []
@@ -428,7 +461,21 @@ nonisolated struct ImportSummary: Equatable, Sendable {
         if matches > 0 { parts.append("\(matches) match" + (matches == 1 ? "" : "es")) }
         if tournaments > 0 { parts.append("\(tournaments) tournament" + (tournaments == 1 ? "" : "s")) }
         if players > 0 { parts.append("\(players) player" + (players == 1 ? "" : "s")) }
-        return parts.isEmpty ? "No records found in the file." : "Added " + parts.joined(separator: ", ") + "."
+
+        let reusedNote = "\(reusedTournaments) tournament\(reusedTournaments == 1 ? "" : "s") already in Smash."
+        var message: String
+        if parts.isEmpty {
+            message = reusedTournaments > 0
+                ? "Nothing new to add. \(reusedNote)"
+                : "No new records in the file."
+        } else {
+            message = "Added " + parts.joined(separator: ", ") + "."
+            if reusedTournaments > 0 { message += " \(reusedNote)" }
+        }
+        if droppedGames > 0 {
+            message += " Skipped \(droppedGames) impossible game score\(droppedGames == 1 ? "" : "s")."
+        }
+        return message
     }
 }
 
@@ -452,7 +499,10 @@ nonisolated enum Backup {
             avatar: PlayerProfile.avatar,
             avatarColor: PlayerProfile.avatarColor,
             goalKind: PlayerGoal.kind,
-            goalTarget: PlayerGoal.kind == .none ? nil : PlayerGoal.target
+            goalTarget: PlayerGoal.target,
+            appearance: AppearancePreference.current,
+            dashboardPeriod: DashboardPeriod.current,
+            timeFormat: TimePreference.format
         )
         bundle.playSessions = try context.fetch(FetchDescriptor<PlaySession>()).map(PlaySessionSnapshot.init)
         bundle.trainingSessions = try context.fetch(FetchDescriptor<TrainingSession>()).map(TrainingSessionSnapshot.init)
@@ -465,7 +515,11 @@ nonisolated enum Backup {
 
     /// Pure JSON encoding — safe to call from a detached task.
     static func encode(_ bundle: BackupBundle) throws -> Data {
-        try BackupFormat.prettyJSONEncoder().encode(bundle)
+        let data = try BackupFormat.prettyJSONEncoder().encode(bundle)
+        guard data.count <= BackupFormat.maxBackupBytes else {
+            throw Failure(message: "This backup is too large to export (over 50 MB).")
+        }
+        return data
     }
 
     /// Convenience for tests and manual exports; migration uses the granular API.
@@ -527,7 +581,9 @@ nonisolated enum Backup {
         result.playSessions = bundle.playSessions.map(sanitize)
         result.trainingSessions = bundle.trainingSessions.map(sanitize)
         result.tournaments = bundle.tournaments.map(sanitize)
-        result.matches = bundle.matches.map(sanitize)
+        let matches = bundle.matches.map(sanitize)
+        result.matches = matches.map(\.match)
+        result.droppedGames = matches.reduce(0) { $0 + $1.droppedGames }
         result.players = bundle.players.map(sanitize)
         return result
     }
@@ -554,12 +610,15 @@ nonisolated enum Backup {
         player.goalTarget = player.goalTarget.map {
             min(max($0, 1), GoalKind.monthly.targetRange.upperBound)
         }
+        player.appearance = player.appearance.flatMap { AppearancePreference(rawValue: $0)?.rawValue }
+        player.dashboardPeriod = player.dashboardPeriod.flatMap { DashboardPeriod.Period(rawValue: $0)?.rawValue }
+        player.timeFormat = player.timeFormat.flatMap { TimePreference.Format(rawValue: $0)?.rawValue }
         return player
     }
 
     private static func sanitize(_ snapshot: PlaySessionSnapshot) -> PlaySessionSnapshot {
         var session = snapshot
-        session.date = min(boundedDate(session.date), Date.now)
+        session.date = boundedDate(session.date)
         session.durationMinutes = duration(session.durationMinutes)
         session.discipline = (Discipline(rawValue: session.discipline) ?? .singles).rawValue
         session.intensity = session.intensity.flatMap { Intensity(rawValue: $0)?.rawValue }
@@ -571,7 +630,7 @@ nonisolated enum Backup {
 
     private static func sanitize(_ snapshot: TrainingSessionSnapshot) -> TrainingSessionSnapshot {
         var session = snapshot
-        session.date = min(boundedDate(session.date), Date.now)
+        session.date = boundedDate(session.date)
         session.durationMinutes = duration(session.durationMinutes)
         session.focusAreas = Array(session.focusAreas.prefix(50).map { String($0.prefix(100)) })
         session.drillsDescription = text(session.drillsDescription) ?? ""
@@ -607,20 +666,30 @@ nonisolated enum Backup {
         tournament.type = (TournamentType(rawValue: tournament.type) ?? .roundRobin).rawValue
         tournament.placement = tournament.placement.flatMap { Placement(rawValue: $0)?.rawValue }
         tournament.strategyNotes = text(tournament.strategyNotes)
-        tournament.startDate = min(boundedDate(tournament.startDate), Date.now)
-        tournament.endDate = tournament.endDate.map { min(boundedDate($0), Date.now) }
+        tournament.startDate = boundedDate(tournament.startDate)
+        tournament.endDate = tournament.endDate.map(boundedDate)
         if let end = tournament.endDate, end < tournament.startDate { tournament.endDate = nil }
         return tournament
     }
 
-    private static func sanitize(_ snapshot: MatchSnapshot) -> MatchSnapshot {
+    private static func sanitize(_ snapshot: MatchSnapshot) -> (match: MatchSnapshot, droppedGames: Int) {
         var match = snapshot
-        match.date = min(boundedDate(match.date), Date.now)
+        match.date = boundedDate(match.date)
         match.opponent = text(match.opponent, limit: 200) ?? ""
         match.partner = text(match.partner, limit: 200)
         match.discipline = (Discipline(rawValue: match.discipline) ?? .singles).rawValue
-        match.pointSystem = (PointSystem(rawValue: match.pointSystem) ?? .points21).rawValue
-        let format = MatchFormat(rawValue: match.format) ?? .bestOf3
+        let pointSystem = PointSystem(rawValue: match.pointSystem) ?? .points21
+        match.pointSystem = pointSystem.rawValue
+        let decodedFormat = MatchFormat(rawValue: match.format)
+        let format: MatchFormat
+        if pointSystem.supportsBestOf3 {
+            format = decodedFormat ?? .bestOf3
+        } else {
+            // Older continuous records used best of three. Keep that stored
+            // format so their saved win/loss rule stays the same. New
+            // continuous records are created with any number of games.
+            format = decodedFormat ?? .singleGame
+        }
         match.format = format.rawValue
         match.opponentLevel = match.opponentLevel.flatMap { SkillLevel(rawValue: $0)?.rawValue }
         match.intensity = match.intensity.flatMap { Intensity(rawValue: $0)?.rawValue }
@@ -635,14 +704,34 @@ nonisolated enum Backup {
         var theirs = Array(match.opponentGameScores.prefix(count))
         mine.append(contentsOf: repeatElement(0, count: count - mine.count))
         theirs.append(contentsOf: repeatElement(0, count: count - theirs.count))
-        match.myGameScores = mine.map { min(max($0, 0), BackupFormat.maxPointsPerGame) }
-        match.opponentGameScores = theirs.map { min(max($0, 0), BackupFormat.maxPointsPerGame) }
-        return match
+        mine = mine.map { min(max($0, 0), BackupFormat.maxPointsPerGame) }
+        theirs = theirs.map { min(max($0, 0), BackupFormat.maxPointsPerGame) }
+
+        // A file can claim a game no scoring system could produce. Zero both
+        // sides so it reads as unplayed instead of skewing every downstream
+        // outcome, rating and stat.
+        let invalid = MatchLogic.invalidGameIndexes(
+            myGameScores: mine,
+            opponentGameScores: theirs,
+            format: format,
+            pointSystem: pointSystem,
+            gameCount: count
+        )
+        var dropped = 0
+        for index in invalid where mine.indices.contains(index) {
+            guard mine[index] > 0 || theirs[index] > 0 else { continue }
+            mine[index] = 0
+            theirs[index] = 0
+            dropped += 1
+        }
+        match.myGameScores = mine
+        match.opponentGameScores = theirs
+        return (match, dropped)
     }
 
     private static func sanitize(_ snapshot: PlayerSnapshot) -> PlayerSnapshot {
         var player = snapshot
-        player.addedAt = min(boundedDate(player.addedAt), Date.now)
+        player.addedAt = boundedDate(player.addedAt)
         player.name = text(player.name, limit: 200) ?? ""
         player.level = player.level.flatMap { SkillLevel(rawValue: $0)?.rawValue }
         player.notes = text(player.notes)
@@ -661,15 +750,40 @@ nonisolated enum Backup {
     /// Inserts every record in the validated snapshot, saves once, then
     /// restores the profile. Existing records are never touched or replaced;
     /// tournament ↔ match links are re-established defensively.
-    static func apply(_ backup: ValidatedBackup, into context: ModelContext) throws -> ImportSummary {
+    static func apply(
+        _ backup: ValidatedBackup,
+        into context: ModelContext,
+        restoreProfile: Bool = true
+    ) throws -> ImportSummary {
         var summary = ImportSummary()
+        summary.droppedGames = backup.droppedGames
         var tournamentsById: [UUID: Tournament] = [:]
+        var storedTournamentIDs = Set<UUID>()
+        var reportedReused = Set<UUID>()
 
         do {
-            // Duplicate IDs are legal in an edited backup file but would trap
-            // Dictionary(uniqueKeysWithValues:). Keep the first, skip the rest.
+            // Reuse tournaments that are already in the store. Import stays
+            // additive, but it must not create a second copy with the same ID
+            // and steal the original's matches. Fetch only `id` so SwiftData
+            // doesn't materialize the relationship graph just to deduplicate.
+            var existingTournaments = FetchDescriptor<Tournament>()
+            existingTournaments.propertiesToFetch = [\Tournament.id]
+            existingTournaments.relationshipKeyPathsForPrefetching = []
+            for existing in try context.fetch(existingTournaments) {
+                guard tournamentsById[existing.id] == nil else { continue }
+                tournamentsById[existing.id] = existing
+                storedTournamentIDs.insert(existing.id)
+            }
+            // Duplicate IDs are legal in an edited backup file; keep the first
+            // and reuse it for every linked match instead of inserting again.
             for snapshot in backup.tournaments {
-                guard tournamentsById[snapshot.id] == nil else { continue }
+                if tournamentsById[snapshot.id] != nil {
+                    if storedTournamentIDs.contains(snapshot.id),
+                       reportedReused.insert(snapshot.id).inserted {
+                        summary.reusedTournaments += 1
+                    }
+                    continue
+                }
                 tournamentsById[snapshot.id] = snapshot.insert(into: context)
                 summary.tournaments += 1
             }
@@ -697,8 +811,28 @@ nonisolated enum Backup {
 
         // Only now, once the records are safely committed, do we overwrite the
         // profile. A failed save leaves both the store and the profile alone.
-        if let player = backup.player { applyProfile(player) }
+        if restoreProfile, let player = backup.player {
+            applyProfile(player)
+            summary.restoredProfile = true
+        }
         return summary
+    }
+
+    /// Migration copies records created by the app itself, so it skips the
+    /// untrusted-file sanitizer. Bounds are already enforced when data is saved.
+    static func applyTrusted(
+        _ bundle: BackupBundle,
+        into context: ModelContext,
+        restoreProfile: Bool = true
+    ) throws -> ImportSummary {
+        var validated = ValidatedBackup()
+        validated.player = bundle.player
+        validated.playSessions = bundle.playSessions
+        validated.trainingSessions = bundle.trainingSessions
+        validated.tournaments = bundle.tournaments
+        validated.matches = bundle.matches
+        validated.players = bundle.players
+        return try apply(validated, into: context, restoreProfile: restoreProfile)
     }
 
     private static func applyProfile(_ player: PlayerProfileSnapshot) {
@@ -706,9 +840,15 @@ nonisolated enum Backup {
         PlayerProfile.skillLevel = player.skill
         if let avatar = player.avatar { PlayerProfile.avatar = avatar }
         if let color = player.avatarColor { PlayerProfile.avatarColor = color }
-        if let goal = player.goal {
-            PlayerGoal.kind = goal
-            if goal != .none, let target = player.goalTarget { PlayerGoal.target = target }
+        PlayerGoal.restore(kind: player.goal, target: player.goalTarget)
+        if let appearance = player.appearance {
+            PlayerProfile.setPersonalization(appearance, forKey: AppearancePreference.storageKey)
+        }
+        if let dashboardPeriod = player.dashboardPeriod {
+            PlayerProfile.setPersonalization(dashboardPeriod, forKey: DashboardPeriod.storageKey)
+        }
+        if let timeFormat = player.timeFormat {
+            PlayerProfile.setPersonalization(timeFormat, forKey: TimePreference.storageKey)
         }
     }
 }
