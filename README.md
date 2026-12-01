@@ -10,17 +10,22 @@ Free, open-source badminton tracking for iPhone and iPad.
 [![Swift](https://img.shields.io/badge/swift-6-orange)](#)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-# App Preview
+## App Preview
 
 <p align="center">
-<img width="28%" alt="iphone-dashboard" src="https://github.com/user-attachments/assets/fdbbef2f-e8d0-4d0d-a91c-0a586671bc15" />
-<img width="28%"alt="iphone-players" src="https://github.com/user-attachments/assets/b1ad0438-3d0f-4f70-b377-e16e9a84c7dc" />
-<img width="28%" alt="iphone-profile" src="https://github.com/user-attachments/assets/b7b2aabe-c18a-4c5c-80af-8d48b37f6583" />
+<img width="27%" alt="iphone-dashboard" src="https://github.com/user-attachments/assets/fdbbef2f-e8d0-4d0d-a91c-0a586671bc15" />
+&nbsp;&nbsp;&nbsp;&nbsp;
+<img width="27%"alt="iphone-players" src="https://github.com/user-attachments/assets/b1ad0438-3d0f-4f70-b377-e16e9a84c7dc" />
+&nbsp;&nbsp;&nbsp;&nbsp;
+<img width="27%" alt="iphone-profile" src="https://github.com/user-attachments/assets/b7b2aabe-c18a-4c5c-80af-8d48b37f6583" />
 </p>
 
+
 <p align="center">
-<img width="28%" alt="iphone-sessions" src="https://github.com/user-attachments/assets/6dd3256c-6e4f-458e-ae0d-8ff14af445a8" />
-<img width="28%" alt="iphone-tournaments" src="https://github.com/user-attachments/assets/72efe7e6-6f02-4c27-bf81-c2d65ad34f7b" />
+<img width="27%" alt="iphone-sessions" src="https://github.com/user-attachments/assets/6dd3256c-6e4f-458e-ae0d-8ff14af445a8" />
+&nbsp;&nbsp;&nbsp;&nbsp;
+<img width="27%" alt="iphone-tournaments" src="https://github.com/user-attachments/assets/72efe7e6-6f02-4c27-bf81-c2d65ad34f7b" />
+&nbsp;&nbsp;&nbsp;&nbsp;
 </p>
 
 
