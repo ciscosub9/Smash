@@ -15,19 +15,17 @@ Free, open-source badminton tracking for iPhone and iPad.
 ## App Preview
 
 <p align="center">
-<img width="27%" alt="iphone-dashboard" src="https://github.com/user-attachments/assets/fdbbef2f-e8d0-4d0d-a91c-0a586671bc15" />
+<img width="27%" alt="Dashboard" src="https://github.com/user-attachments/assets/10a1bde1-3ce6-4d8b-95fc-8c1ed282dace" />
 &nbsp;&nbsp;&nbsp;&nbsp;
-<img width="27%"alt="iphone-players" src="https://github.com/user-attachments/assets/b1ad0438-3d0f-4f70-b377-e16e9a84c7dc" />
+<img width="27%" height="704" alt="Players" src="https://github.com/user-attachments/assets/8e013f9d-24fa-4c34-84d1-bae198580081" />
 &nbsp;&nbsp;&nbsp;&nbsp;
-<img width="27%" alt="iphone-profile" src="https://github.com/user-attachments/assets/b7b2aabe-c18a-4c5c-80af-8d48b37f6583" />
+<img width="27%" height="721" alt="Sessions" src="https://github.com/user-attachments/assets/06a86ff4-1537-439c-acf4-8595ed4a9c02" />
 </p>
 
-
 <p align="center">
-<img width="27%" alt="iphone-sessions" src="https://github.com/user-attachments/assets/6dd3256c-6e4f-458e-ae0d-8ff14af445a8" />
+<img width="27%" height="863" alt="Tournaments" src="https://github.com/user-attachments/assets/904b3e9f-bbba-4a2e-bc94-44c86ce3be04" />
 &nbsp;&nbsp;&nbsp;&nbsp;
-<img width="27%" alt="iphone-tournaments" src="https://github.com/user-attachments/assets/72efe7e6-6f02-4c27-bf81-c2d65ad34f7b" />
-&nbsp;&nbsp;&nbsp;&nbsp;
+<img width="27%" height="731" alt="Profile" src="https://github.com/user-attachments/assets/4821e2fb-94f4-4c43-b029-7b2ae7f88eef" />
 </p>
 
 
