@@ -10,24 +10,6 @@ Free, open-source badminton tracking for iPhone and iPad.
 [![Swift](https://img.shields.io/badge/swift-6-orange)](#)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-</div>
-
-## App Preview
-
-<p align="center">
-<img width="27%" alt="Dashboard" src="https://github.com/user-attachments/assets/10a1bde1-3ce6-4d8b-95fc-8c1ed282dace" />
-&nbsp;&nbsp;&nbsp;&nbsp;
-<img width="27%" height="704" alt="Players" src="https://github.com/user-attachments/assets/8e013f9d-24fa-4c34-84d1-bae198580081" />
-&nbsp;&nbsp;&nbsp;&nbsp;
-<img width="27%" height="721" alt="Sessions" src="https://github.com/user-attachments/assets/06a86ff4-1537-439c-acf4-8595ed4a9c02" />
-</p>
-
-<p align="center">
-<img width="27%" height="863" alt="Tournaments" src="https://github.com/user-attachments/assets/904b3e9f-bbba-4a2e-bc94-44c86ce3be04" />
-&nbsp;&nbsp;&nbsp;&nbsp;
-<img width="27%" height="731" alt="Profile" src="https://github.com/user-attachments/assets/4821e2fb-94f4-4c43-b029-7b2ae7f88eef" />
-</p>
-
 
 </div>
 
