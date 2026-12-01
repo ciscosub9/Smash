@@ -10,6 +10,8 @@ Free, open-source badminton tracking for iPhone and iPad.
 [![Swift](https://img.shields.io/badge/swift-6-orange)](#)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
+</div>
+
 ## App Preview
 
 <p align="center">
