@@ -6,6 +6,10 @@ A quick run through what Smash does.
 
 Everything you log lives here. Tap the plus button in the bottom right to open a full page, pick Singles, Doubles or Training, and the form opens straight away. The list behind it shows play sessions, scored matches and training together, newest first.
 
+## Wallet
+
+Track what badminton earns and costs you. Tap the plus button on the Wallet tab, then choose **Expense** or **Income** in the row at the top. Type the amount on the keypad, pick a category for that side, add a date and note, and tap the checkmark to save. Expense categories include Coaching, Court fee, Tournament, Racquet, Shuttle, Shoes, String, Grip, Kitbag, Apparel, Accessories and Other. Income categories include Coaching, Tournament, Advertisement, Content creation, Sponsorship, League salary, Federation grant, Endorsement, Franchise, Merchandise and Other. The screen shows your net, income and expenses for the month or all time. Set the currency in Settings → Personalization; it changes how amounts are displayed and doesn't convert existing entries.
+
 ## Players
 
 Add the people you play with here, with an optional level and a note. When you log a match, choose a saved player for the opponent or partner and the name and level fill in for you. Court-time sessions can use the same list.
@@ -52,13 +56,14 @@ Smash writes a small snapshot when the app opens, goes to the background, or whe
 
 - Appearance: light, dark or follow your device.
 - Time format: 12-hour with an AM/PM picker, or 24-hour without one.
+- Currency: the currency used for money totals and backups.
 - A replayable app tour.
 
 Goal cadence (off, weekly or monthly) is under Profile.
 
 ## Your data
 
-Everything is local by default, or in your own iCloud account if you switch sync on. Switching Storage fills an empty store once; each store then keeps its own records. Export a JSON backup from Settings at any time, encrypted if you like. **Restore from backup** gives you two choices: import a local backup file, which adds records, or restore from iCloud. If you're already on iCloud, the second option refreshes your profile instead. Each restores your profile and settings when the backup or iCloud account has them. The [Privacy Policy](PRIVACY.md) has the details.
+Everything is local by default, or in your own iCloud account if you switch sync on. Switching Storage fills an empty store once; each store then keeps its own records. Export a JSON backup from Settings at any time, encrypted if you like. **Restore from backup** gives you two choices: import a local backup file, which adds records, or restore from iCloud. If you're already on iCloud, the second option refreshes your profile instead. Each restores your records, profile and settings when the backup or iCloud account has them, including money entries. The [Privacy Policy](PRIVACY.md) has the details.
 
 ## Support
 

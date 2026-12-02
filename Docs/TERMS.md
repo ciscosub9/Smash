@@ -12,6 +12,10 @@ You own the data you put in. It stays on your device, and in your own iCloud acc
 
 Use Smash for anything lawful. Don't use it to infringe someone else's rights or break a law that applies to you.
 
+## Money tracking
+
+Smash is a personal record-keeping tool, not a bank, accountant, tax adviser or financial adviser. You enter the amounts, categories and dates yourself. The currency setting changes how amounts are displayed; Smash doesn't convert existing amounts between currencies or verify them. Keep your own records for tax, accounting or financial purposes.
+
 ## Open source
 
 Smash is licensed under the [MIT license](../LICENSE). You can use, study, change and share the source under that license.
