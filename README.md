@@ -17,6 +17,17 @@ Free, open-source badminton tracking for iPhone and iPad.
 
 Smash keeps your badminton records on your device. Log court time (with the score in the same form), the drills you work on, and the tournaments you enter. There's no account and no sign-in. It works offline, and iCloud sync is there if you want the same data on more than one device.
 
+## Screenshots
+
+<p align="center">
+  <img src="Docs/screenshots/iphone-dashboard.png" width="16%" alt="Dashboard screen" />
+  <img src="Docs/screenshots/iphone-sessions.png" width="16%" alt="Sessions screen" />
+  <img src="Docs/screenshots/iphone-players.png" width="16%" alt="Players screen" />
+  <img src="Docs/screenshots/iphone-tournaments.png" width="16%" alt="Tournaments screen" />
+  <img src="Docs/screenshots/iphone-wallet.png" width="16%" alt="Wallet screen" />
+  <img src="Docs/screenshots/iphone-profile.png" width="16%" alt="Profile screen" />
+</p>
+
 ## Features
 
 - Sessions. One tab for everything you log. Tap the plus button, pick Singles, Doubles or Training, and the form opens straight away. The list below keeps play sessions, scored matches and training together in date order.
@@ -35,7 +46,9 @@ Smash keeps your badminton records on your device. Log court time (with the scor
 
 - Coach's Corner. Short reads from your recent matches — form, opponents, partnerships and game patterns — with the matches behind each one and a practical next step.
 
-- Personalization. Appearance and 12- or 24-hour time. Goal cadence lives in Profile. A short tour runs once after setup and you can replay it whenever you like.
+- Personalization. Appearance, 12- or 24-hour time and the currency used for money entries. Goal cadence lives in Profile. A short tour runs once after setup and you can replay it whenever you like.
+
+- Wallet. Track what badminton earns and costs. Choose Expense or Income when you add an entry, with separate categories for each: coaching, court fees, tournaments, racquets, shuttles, shoes, strings, grips, kitbags, apparel and accessories on one side; tournaments, coaching fees, advertisement, content creation, sponsorship, league salary, federation grants, endorsements, franchise and merchandise on the other. The calculator keypad, currency setting and iCloud sync work the same way for both.
 
 - Backup and restore. Export everything as JSON, encrypted if you want. Restore from backup offers a local file or iCloud. A file adds records without replacing anything; iCloud reconnects your records, profile and settings.
 
@@ -45,7 +58,7 @@ Smash keeps your badminton records on your device. Log court time (with the scor
 
 - Home Screen widgets. A medium stats widget puts your form rating across the top, with court time, matches and win rate below. The win rate card also shows the loss rate. A small goal widget shows progress toward your goal. Both follow the appearance you chose in Settings.
 
-No accounts, no analytics, no tracking. Your records are local by default; switch on iCloud in Settings if you want them on more than one device. Switching fills an empty storage once. After that the two stores keep their own records. In iCloud mode, your profile and settings (name, skill, avatar, goal, appearance, dashboard view and time format) follow you through iCloud key-value storage.
+No accounts, no analytics, no tracking. Your records are local by default; switch on iCloud in Settings if you want them on more than one device. Switching fills an empty storage once. After that the two stores keep their own records. In iCloud mode, your profile and settings (name, skill, avatar, goal, appearance, dashboard view, time format and currency) follow you through iCloud key-value storage.
 
 ## Policies
 
@@ -90,9 +103,9 @@ If the capability isn't there, the app just stays on local storage.
 
 ```
 Smash/
-├── Models/       SwiftData models: PlaySession, TrainingSession, Match, Tournament, Player
+├── Models/       SwiftData models: PlaySession, TrainingSession, Match, Tournament, Player, WalletEntry
 ├── Services/     SmashStore (container + sync), Backup, Stats (pure aggregation logic)
-├── Views/        Dashboard, Sessions, Players, Tournaments, Profile, Settings
+├── Views/        Dashboard, Sessions, Players, Wallet, Tournaments, Profile, Settings
 ├── Design/       Shared components: press styles, stat cards, empty states
 └── Tests/        Swift Testing suites for scoring, stats, backup and coach-insights logic
 ```

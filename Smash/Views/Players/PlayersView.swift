@@ -369,8 +369,7 @@ struct PlayerFormView: View {
                 }
 
                 Section("Notes") {
-                    TextField("Anything useful to remember", text: $notes, axis: .vertical)
-                        .lineLimit(3...6)
+                    NoteField("Anything useful to remember", text: $notes, lines: 3...6)
                 }
             }
             .formStyle(.grouped)

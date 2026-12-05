@@ -48,6 +48,7 @@ final class SmashStore {
         Match.self,
         Tournament.self,
         Player.self,
+        WalletEntry.self,
     ])
 
     init(syncMode: SyncMode = .local) {
@@ -395,7 +396,7 @@ final class SmashStore {
     }
 
     private static let cloudRecordTypes = [
-        "PlaySession", "TrainingSession", "Match", "Tournament", "Player",
+        "PlaySession", "TrainingSession", "Match", "Tournament", "Player", "WalletEntry",
     ]
 
     static func cloudHasRecords() async throws -> Bool {
@@ -508,7 +509,7 @@ final class SmashStore {
     /// that may be left behind after records were deleted or never uploaded.
     static func iCloudRestoreBlocker(hasRecords: Bool, currentMode: SyncMode) -> String? {
         guard !hasRecords else { return nil }
-        return "iCloud has no sessions or matches to restore. Your data stayed on \(currentMode.label)."
+        return "iCloud has no records to restore. Your data stayed on \(currentMode.label)."
     }
 
     /// Fetch failures are thrown so callers can't mistake a broken store for
@@ -519,6 +520,7 @@ final class SmashStore {
         if try context.fetchCount(FetchDescriptor<Match>()) > 0 { return true }
         if try context.fetchCount(FetchDescriptor<Tournament>()) > 0 { return true }
         if try context.fetchCount(FetchDescriptor<Player>()) > 0 { return true }
+        if try context.fetchCount(FetchDescriptor<WalletEntry>()) > 0 { return true }
         return false
     }
 

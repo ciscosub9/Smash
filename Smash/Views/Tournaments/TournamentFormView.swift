@@ -43,10 +43,10 @@ struct TournamentFormView: View {
                 }
 
                 Section {
-                    DatePicker("Starts", selection: $startDate, displayedComponents: .date)
+                    AutoClosingDatePicker("Starts", selection: $startDate)
                     Toggle("Multi-day", isOn: $hasEndDate)
                     if hasEndDate {
-                        DatePicker("Ends", selection: $endDate, in: startDate..., displayedComponents: .date)
+                        AutoClosingDatePicker("Ends", selection: $endDate, earliest: startDate)
                     }
                 } header: {
                     Text("Dates")
@@ -62,8 +62,7 @@ struct TournamentFormView: View {
                 }
 
                 Section {
-                    TextField("Game plans, tactics against specific opponents, lessons…", text: $strategyNotes, axis: .vertical)
-                        .lineLimit(3...8)
+                    NoteField("Game plans, tactics against specific opponents, lessons…", text: $strategyNotes, lines: 3...8)
                 } header: {
                     Text("Strategy notes")
                 }

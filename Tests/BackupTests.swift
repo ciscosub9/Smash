@@ -10,6 +10,7 @@ private let testSchema = Schema([
     TrainingSession.self,
     Match.self,
     Tournament.self,
+    WalletEntry.self,
 ])
 
 private func makeTestContainer() throws -> ModelContainer {
@@ -40,6 +41,9 @@ struct BackupTests {
         let sourcePlay = try source.mainContext.fetch(FetchDescriptor<PlaySession>())
         let sourceTraining = try source.mainContext.fetch(FetchDescriptor<TrainingSession>())
         let sourceTournaments = try source.mainContext.fetch(FetchDescriptor<Tournament>())
+        source.mainContext.insert(WalletEntry(date: .now, amountMinor: 4_550, category: ExpenseCategory.coaching.rawValue, notes: "Weekly lesson"))
+        source.mainContext.insert(WalletEntry(date: .now, amountMinor: 25_000, kind: .income, category: IncomeCategory.tournamentPrize.rawValue, notes: "Club Open win"))
+        let sourceEntries = try source.mainContext.fetch(FetchDescriptor<WalletEntry>())
 
         let data = try Backup.exportData(context: source.mainContext)
 
@@ -50,6 +54,7 @@ struct BackupTests {
         #expect(summary.playSessions == sourcePlay.count)
         #expect(summary.trainingSessions == sourceTraining.count)
         #expect(summary.tournaments == sourceTournaments.count)
+        #expect(summary.walletEntries == sourceEntries.count)
 
         // The goal rides along in the backup.
         #expect(PlayerGoal.kind == .weekly)
@@ -58,6 +63,15 @@ struct BackupTests {
 
         let importedMatches = try destination.mainContext.fetch(FetchDescriptor<Match>())
         #expect(importedMatches.count == sourceMatches.count)
+        let importedEntries = try destination.mainContext.fetch(FetchDescriptor<WalletEntry>())
+        #expect(importedEntries.count == sourceEntries.count)
+        let importedExpense = importedEntries.first { $0.kind == .expense }
+        #expect(importedExpense?.category == ExpenseCategory.coaching.rawValue)
+        #expect(importedExpense?.amountMinor == 4_550)
+
+        let importedIncome = importedEntries.first { $0.kind == .income }
+        #expect(importedIncome?.category == IncomeCategory.tournamentPrize.rawValue)
+        #expect(importedIncome?.amountMinor == 25_000)
 
         // Tournament ↔ match link survives the trip.
         let clubOpenMatch = importedMatches.first {
@@ -536,14 +550,20 @@ struct StorageSwitchingTests {
         assertMirroredPreference(key: TimePreference.storageKey, value: "twentyFourHour")
     }
 
+    @Test("Currency follows the profile into iCloud")
+    func currencyMirrorsToCloud() {
+        assertMirroredPreference(key: CurrencyPreference.storageKey, value: "EUR")
+    }
+
     @Test("A JSON backup carries personalization settings")
     func jsonBackupCarriesPersonalization() throws {
         let keys = [
             AppearancePreference.storageKey,
             DashboardPeriod.storageKey,
             TimePreference.storageKey,
+            CurrencyPreference.storageKey,
         ]
-        let values = ["light", "monthly", "twentyFourHour"]
+        let values = ["light", "monthly", "twentyFourHour", "EUR"]
         var previous: [String: Any] = [:]
         for key in keys {
             if let value = UserDefaults.standard.object(forKey: key) { previous[key] = value }
@@ -569,14 +589,16 @@ struct StorageSwitchingTests {
         #expect(bundle.player?.appearance == "light")
         #expect(bundle.player?.dashboardPeriod == "monthly")
         #expect(bundle.player?.timeFormat == "twentyFourHour")
+        #expect(bundle.player?.currency == "EUR")
 
         let validated = try Backup.prepare(try Backup.encode(bundle))
         #expect(validated.player?.appearance == "light")
         #expect(validated.player?.dashboardPeriod == "monthly")
         #expect(validated.player?.timeFormat == "twentyFourHour")
+        #expect(validated.player?.currency == "EUR")
 
         // Change the live settings, then import the backup over them.
-        for (key, value) in zip(keys, ["dark", "weekly", "twelveHour"]) {
+        for (key, value) in zip(keys, ["dark", "weekly", "twelveHour", "USD"]) {
             UserDefaults.standard.set(value, forKey: key)
         }
         let destination = try makeTestContainer()
@@ -595,12 +617,14 @@ struct StorageSwitchingTests {
                 "appearance": "neon",
                 "dashboardPeriod": "yearly",
                 "timeFormat": "metric",
+                "currency": "XYZ",
             ],
         ]
         let validated = try Backup.prepare(try JSONSerialization.data(withJSONObject: root))
         #expect(validated.player?.appearance == nil)
         #expect(validated.player?.dashboardPeriod == nil)
         #expect(validated.player?.timeFormat == nil)
+        #expect(validated.player?.currency == nil)
     }
 
     @Test("An older backup leaves current settings alone")
@@ -694,7 +718,7 @@ struct StorageSwitchingTests {
     @Test("A marker-only iCloud store reports that nothing can be restored")
     func restoreBlocksEmptyCloudStore() {
         let message = SmashStore.iCloudRestoreBlocker(hasRecords: false, currentMode: .local)
-        #expect(message?.contains("no sessions or matches") == true)
+        #expect(message?.contains("no records to restore") == true)
         #expect(message?.contains("On this device") == true)
     }
 
@@ -910,5 +934,132 @@ struct ReinstallRestoreTests {
         #expect(UserDefaults.standard.string(forKey: PlayerProfile.nameKey) == "Cloud Cisco")
         #expect(UserDefaults.standard.string(forKey: PlayerGoal.kindKey) == GoalKind.monthly.rawValue)
         #expect(UserDefaults.standard.integer(forKey: PlayerGoal.targetKey) == 8)
+    }
+}
+
+@Suite("Wallet backup")
+struct WalletBackupTests {
+    @Test("Old backups without wallet entries still import")
+    func oldBackupWithoutExpenses() throws {
+        let data = try JSONSerialization.data(withJSONObject: [
+            "formatVersion": 1,
+            "playSessions": [],
+            "trainingSessions": [],
+            "tournaments": [],
+            "matches": [],
+            "players": []
+        ])
+        let validated = try Backup.prepare(data)
+        #expect(validated.walletEntries.isEmpty)
+    }
+
+    @Test("Wallet fields are sanitized on import")
+    func sanitizesExpense() throws {
+        let data = try JSONSerialization.data(withJSONObject: [
+            "formatVersion": 1,
+            "expenses": [[
+                "date": 0,
+                "amountMinor": -5,
+                "category": "  Custom grips  ",
+                "notes": "ok"
+            ]]
+        ])
+        let validated = try Backup.prepare(data)
+        #expect(validated.walletEntries.count == 1)
+        #expect(validated.walletEntries[0].amountMinor == 0)
+        #expect(validated.walletEntries[0].kind == MoneyKind.expense.rawValue)
+        #expect(validated.walletEntries[0].category == "Custom grips")
+    }
+
+    @Test("Income kind and category survive a backup")
+    func incomeKindRoundTrip() throws {
+        let source = try makeTestContainer()
+        source.mainContext.insert(WalletEntry(
+            date: .now,
+            amountMinor: 50_000,
+            kind: .income,
+            category: IncomeCategory.sponsorship.rawValue
+        ))
+        let data = try Backup.exportData(context: source.mainContext)
+        let validated = try Backup.prepare(data)
+        #expect(validated.walletEntries.first?.kind == MoneyKind.income.rawValue)
+        #expect(validated.walletEntries.first?.category == IncomeCategory.sponsorship.rawValue)
+
+        let destination = try makeTestContainer()
+        _ = try Backup.importData(data, into: destination.mainContext)
+        let imported = try destination.mainContext.fetch(FetchDescriptor<WalletEntry>()).first
+        #expect(imported?.kind == .income)
+        #expect(imported?.category == IncomeCategory.sponsorship.rawValue)
+    }
+
+    @Test("An invalid money kind falls back to expense")
+    func invalidKindFallsBack() throws {
+        let data = try JSONSerialization.data(withJSONObject: [
+            "formatVersion": 1,
+            "expenses": [[
+                "date": 0,
+                "amountMinor": 1_000,
+                "kind": "bonus",
+                "category": "Coaching"
+            ]]
+        ])
+        let validated = try Backup.prepare(data)
+        #expect(validated.walletEntries[0].kind == MoneyKind.expense.rawValue)
+    }
+
+    @Test("Wallet money stays exact in Decimal and minor units")
+    func expenseMoneyIsExact() {
+        let entry = WalletEntry(amountMinor: 10)
+        #expect(entry.amount == Decimal(string: "0.10"))
+        #expect(WalletEntry.minorUnits(from: Decimal(string: "45.505")!) == 4_551)
+        #expect(WalletEntry.minorUnits(from: Decimal(string: "0.1")! + Decimal(string: "0.2")!) == 30)
+    }
+
+    @Test("Wallet backups export integer minor units")
+    func exportsMinorUnits() throws {
+        let container = try makeTestContainer()
+        let context = container.mainContext
+        context.insert(WalletEntry(
+            date: Date(timeIntervalSince1970: 0),
+            amountMinor: 4_550,
+            category: ExpenseCategory.coaching.rawValue
+        ))
+        let data = try Backup.exportData(context: context)
+
+        let object = try JSONSerialization.jsonObject(with: data)
+        let root = try #require(object as? [String: Any])
+        let entries = try #require(root["walletEntries"] as? [[String: Any]])
+        #expect(entries[0]["amountMinor"] as? Int == 4_550)
+        #expect(entries[0]["amount"] == nil)
+        #expect(root["expenses"] == nil)
+    }
+
+    @Test("Legacy decimal expense amounts still import")
+    func importsLegacyDecimalAmount() throws {
+        let data = try JSONSerialization.data(withJSONObject: [
+            "formatVersion": 1,
+            "expenses": [[
+                "date": 0,
+                "amount": 45.505,
+                "category": "Coaching"
+            ]]
+        ])
+        let validated = try Backup.prepare(data)
+        #expect(validated.walletEntries[0].amountMinor == 4_551)
+    }
+
+    @Test("Minor units win when a backup contains both amount keys")
+    func minorUnitsTakePrecedence() throws {
+        let data = try JSONSerialization.data(withJSONObject: [
+            "formatVersion": 1,
+            "expenses": [[
+                "date": 0,
+                "amountMinor": 1_234,
+                "amount": 99.99,
+                "category": "Coaching"
+            ]]
+        ])
+        let validated = try Backup.prepare(data)
+        #expect(validated.walletEntries[0].amountMinor == 1_234)
     }
 }

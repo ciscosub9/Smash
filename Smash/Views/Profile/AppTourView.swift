@@ -30,7 +30,7 @@ struct AppTourView: View {
              message: "Record the events you play, note your placement, and keep the tactics that worked for next time.",
              tint: SmashColor.warningText),
         Page(symbol: "person.crop.circle", title: "Make it yours",
-             message: "Set your goal in Profile. Settings → Personalization has appearance, clock format and Dashboard view.",
+             message: "Set your goal in Profile. Settings → Personalization has appearance, clock format, Dashboard view and currency.",
              tint: SmashColor.infoText),
     ]
 

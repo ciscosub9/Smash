@@ -105,8 +105,9 @@ private nonisolated enum ProfileCloudSync {
     nonisolated(unsafe) private static let store = NSUbiquitousKeyValueStore.default
 
     /// Profile and personalization values that follow the player to iCloud.
-    /// Appearance, dashboard view and time format are written by `@AppStorage`,
-    /// so the UserDefaults observer below mirrors them like profile edits.
+    /// Appearance, dashboard view, time format and currency are written by
+    /// `@AppStorage`, so the UserDefaults observer below mirrors them like
+    /// profile edits.
     private static let keys = [
         PlayerProfile.nameKey,
         PlayerProfile.skillKey,
@@ -117,6 +118,7 @@ private nonisolated enum ProfileCloudSync {
         AppearancePreference.storageKey,
         DashboardPeriod.storageKey,
         TimePreference.storageKey,
+        CurrencyPreference.storageKey,
     ]
 
     private static func stampKey(_ key: String) -> String { key + ".syncedAt" }
@@ -434,6 +436,7 @@ nonisolated struct PlayerProfileSnapshot: Codable, Equatable, Sendable {
     var appearance: String? = nil
     var dashboardPeriod: String? = nil
     var timeFormat: String? = nil
+    var currency: String? = nil
 
     init(
         name: String,
@@ -444,7 +447,8 @@ nonisolated struct PlayerProfileSnapshot: Codable, Equatable, Sendable {
         goalTarget: Int? = nil,
         appearance: AppearancePreference? = nil,
         dashboardPeriod: DashboardPeriod.Period? = nil,
-        timeFormat: TimePreference.Format? = nil
+        timeFormat: TimePreference.Format? = nil,
+        currency: String? = nil
     ) {
         self.name = name
         self.skillLevel = skillLevel?.rawValue
@@ -455,11 +459,12 @@ nonisolated struct PlayerProfileSnapshot: Codable, Equatable, Sendable {
         self.appearance = appearance?.rawValue
         self.dashboardPeriod = dashboardPeriod?.rawValue
         self.timeFormat = timeFormat?.rawValue
+        self.currency = currency
     }
 
     private enum CodingKeys: String, CodingKey {
         case name, skillLevel, avatar, avatarColor, goalKind, goalTarget
-        case appearance, dashboardPeriod, timeFormat
+        case appearance, dashboardPeriod, timeFormat, currency
     }
 
     /// Older backups predate the avatar, colour, goal and personalization fields.
@@ -474,6 +479,7 @@ nonisolated struct PlayerProfileSnapshot: Codable, Equatable, Sendable {
         appearance = try values.decodeIfPresent(String.self, forKey: .appearance)
         dashboardPeriod = try values.decodeIfPresent(String.self, forKey: .dashboardPeriod)
         timeFormat = try values.decodeIfPresent(String.self, forKey: .timeFormat)
+        currency = try values.decodeIfPresent(String.self, forKey: .currency)
     }
 
     var skill: SkillLevel? {

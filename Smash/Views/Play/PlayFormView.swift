@@ -154,8 +154,7 @@ struct PlayFormView: View {
             }
 
             Section("Notes") {
-                TextField("Anything worth remembering?", text: $notes, axis: .vertical)
-                    .lineLimit(3...6)
+                NoteField("Anything worth remembering?", text: $notes, lines: 3...6)
             }
 
             if editing != nil || editingMatch != nil {

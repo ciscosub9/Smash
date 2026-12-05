@@ -145,6 +145,105 @@ private func is24HourFormat(_ raw: String) -> Bool {
     (TimePreference.Format(rawValue: raw) ?? .twelveHour) == .twentyFourHour
 }
 
+/// A date field that closes its calendar as soon as a day is picked. The
+/// stock compact DatePicker leaves the calendar open until you tap somewhere
+/// else, which makes a form feel stuck.
+struct AutoClosingDatePicker: View {
+    let title: String
+    @Binding var date: Date
+    var earliest: Date?
+    var latest: Date?
+
+    @State private var draft = Date.now
+    @State private var showingCalendar = false
+
+    init(
+        _ title: String,
+        selection: Binding<Date>,
+        earliest: Date? = nil,
+        latest: Date? = nil
+    ) {
+        self.title = title
+        _date = selection
+        self.earliest = earliest
+        self.latest = latest
+    }
+
+    var body: some View {
+        calendar(selection: $date)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .overlay {
+                Button {
+                    draft = date
+                    showingCalendar = true
+                } label: {
+                    Color.clear
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .sensoryFeedback(.selection, trigger: showingCalendar)
+                .accessibilityLabel(Text("\(title), \(AppFormat.date(date))"))
+                .accessibilityHint("Choose a date")
+            }
+            .sheet(isPresented: $showingCalendar) {
+                NavigationStack {
+                    ScrollView {
+                        calendar(selection: $draft)
+                            .datePickerStyle(.graphical)
+                            .labelsHidden()
+                            .padding(20)
+                    }
+                    .navigationTitle(title)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showingCalendar = false }
+                        }
+                    }
+                    .onChange(of: draft) { _, newValue in
+                        date = newValue
+                        showingCalendar = false
+                    }
+                }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+            }
+    }
+
+    @ViewBuilder
+    private func calendar(selection: Binding<Date>) -> some View {
+        if let earliest, let latest {
+            DatePicker(
+                title,
+                selection: selection,
+                in: earliest...latest,
+                displayedComponents: .date
+            )
+        } else if let earliest {
+            DatePicker(
+                title,
+                selection: selection,
+                in: earliest...,
+                displayedComponents: .date
+            )
+        } else if let latest {
+            DatePicker(
+                title,
+                selection: selection,
+                in: ...latest,
+                displayedComponents: .date
+            )
+        } else {
+            DatePicker(
+                title,
+                selection: selection,
+                displayedComponents: .date
+            )
+        }
+    }
+}
+
 /// One control for "when". The AM/PM wheel exists only in 12-hour mode; in
 /// 24-hour mode hours run 0–23 and no AM/PM is shown anywhere.
 struct DateTimeEntry: View {
@@ -164,7 +263,11 @@ struct DateTimeEntry: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            DatePicker("Date", selection: datePreservingTime, in: ...Date.now, displayedComponents: .date)
+            AutoClosingDatePicker(
+                "Date",
+                selection: datePreservingTime,
+                latest: Date.now
+            )
 
             HStack(spacing: 0) {
                 Picker("Hour", selection: Binding(get: { displayHour }, set: setHour)) {
@@ -303,7 +406,11 @@ struct SessionTimingFields: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            DatePicker("Date", selection: $day, in: ...Date.now, displayedComponents: .date)
+            AutoClosingDatePicker(
+                "Date",
+                selection: $day,
+                latest: Date.now
+            )
 
             Spacer(minLength: 0)
                 .frame(height: lineGap)
@@ -329,6 +436,46 @@ struct SessionTimingFields: View {
                         .monospacedDigit()
                 }
                 DurationPicker(totalMinutes: $durationMinutes)
+            }
+        }
+    }
+}
+
+/// A multiline note field with a visible Done capsule while editing. The
+/// button is the same one the expense form uses, so notes across the app can
+/// be dismissed without reaching for Return.
+struct NoteField: View {
+    let placeholder: String
+    @Binding var text: String
+    var lines: ClosedRange<Int> = 3...6
+
+    @FocusState private var focused: Bool
+
+    init(_ placeholder: String, text: Binding<String>, lines: ClosedRange<Int> = 3...6) {
+        self.placeholder = placeholder
+        _text = text
+        self.lines = lines
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            TextField(placeholder, text: $text, axis: .vertical)
+                .lineLimit(lines)
+                .focused($focused)
+                .submitLabel(.done)
+                .onSubmit { focused = false }
+
+            if focused {
+                Button("Done") { focused = false }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.tint)
+                    .lineLimit(1)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .frame(width: 72)
+                    .background(Color.accentColor.opacity(0.16), in: Capsule())
+                    .buttonStyle(PressableStyle())
+                    .accessibilityLabel("Done editing note")
             }
         }
     }

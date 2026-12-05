@@ -139,15 +139,15 @@ struct TrainingFormView: View {
             }
 
             Section {
-                TextField("e.g. Shadow footwork 3×10, half-court smash rallies, net kills…", text: $drillsDescription, axis: .vertical)
-                    .lineLimit(3...8)
+                NoteField("e.g. Shadow footwork 3×10, half-court smash rallies, net kills…", text: $drillsDescription, lines: 3...8)
             } header: {
                 Text("What was done")
             }
 
-            Section("Notes") {
-                TextField("How did it feel? What to repeat next time?", text: $notes, axis: .vertical)
-                    .lineLimit(2...5)
+            Section {
+                NoteField("How did it feel? What to repeat next time?", text: $notes, lines: 2...5)
+            } header: {
+                Text("Notes")
             }
 
             if editing != nil {

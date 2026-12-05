@@ -13,6 +13,7 @@ struct SettingsView: View {
     @AppStorage(AppearancePreference.storageKey) private var appearanceRaw = AppearancePreference.dark.rawValue
     @AppStorage(TimePreference.storageKey) private var timeFormatRaw = TimePreference.Format.twelveHour.rawValue
     @AppStorage(DashboardPeriod.storageKey) private var dashboardPeriodRaw = DashboardPeriod.Period.weekly.rawValue
+    @AppStorage(CurrencyPreference.storageKey) private var currencyCode = CurrencyPreference.deviceDefault
 
     // App tour
     @State private var showTour = false
@@ -211,6 +212,20 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Picker("Currency", selection: Binding(
+                get: {
+                    CurrencyPreference.isValid(currencyCode)
+                        ? currencyCode.uppercased()
+                        : CurrencyPreference.deviceDefault
+                },
+                set: { currencyCode = $0 }
+            )) {
+                ForEach(CurrencyPreference.options) { option in
+                    Text("\(option.code) – \(option.name)").tag(option.code)
+                }
+            }
+            .pickerStyle(.menu)
+
             Button {
                 showTour = true
             } label: {
@@ -218,6 +233,8 @@ struct SettingsView: View {
             }
         } header: {
             Text("Personalization")
+        } footer: {
+            Text("Currency sets how wallet amounts are shown. Existing entries are not converted.")
         }
     }
 

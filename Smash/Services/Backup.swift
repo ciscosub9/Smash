@@ -213,6 +213,64 @@ nonisolated struct PlayerSnapshot: Codable, Sendable {
     }
 }
 
+nonisolated struct WalletEntrySnapshot: Codable, Sendable {
+    var date: Date
+    /// Canonical money value. Older development backups used an `amount`
+    /// decimal field; it is converted below and never written again.
+    var amountMinor: Int64
+    /// `expense` or `income`. Backups from before income existed default to
+    /// expense.
+    var kind: String
+    var category: String
+    var notes: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case date, amountMinor, amount, kind, category, notes
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        date = try values.decode(Date.self, forKey: .date)
+        if let minor = try values.decodeIfPresent(Int64.self, forKey: .amountMinor) {
+            amountMinor = minor
+        } else if let legacy = try values.decodeIfPresent(Decimal.self, forKey: .amount) {
+            amountMinor = WalletEntry.minorUnits(from: legacy)
+        } else {
+            amountMinor = 0
+        }
+        kind = try values.decodeIfPresent(String.self, forKey: .kind) ?? MoneyKind.expense.rawValue
+        category = try values.decodeIfPresent(String.self, forKey: .category) ?? ""
+        notes = try values.decodeIfPresent(String.self, forKey: .notes)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(date, forKey: .date)
+        try values.encode(amountMinor, forKey: .amountMinor)
+        try values.encode(kind, forKey: .kind)
+        try values.encode(category, forKey: .category)
+        try values.encodeIfPresent(notes, forKey: .notes)
+    }
+
+    init(_ entry: WalletEntry) {
+        date = entry.date
+        amountMinor = entry.amountMinor
+        kind = entry.kind.rawValue
+        category = entry.category
+        notes = entry.notes
+    }
+
+    func insert(into context: ModelContext) {
+        let entry = WalletEntry()
+        entry.date = date
+        entry.amountMinor = amountMinor
+        entry.kindRaw = kind
+        entry.category = category
+        entry.notes = notes
+        context.insert(entry)
+    }
+}
+
 nonisolated struct BackupBundle: Codable, Sendable {
     /// Bump when the snapshot format changes; importers can migrate.
     var formatVersion: Int = 1
@@ -223,12 +281,17 @@ nonisolated struct BackupBundle: Codable, Sendable {
     var tournaments: [TournamentSnapshot] = []
     var matches: [MatchSnapshot] = []
     var players: [PlayerSnapshot] = []
+    /// New backups write `walletEntries`. The old `expenses` key is still
+    /// decoded so backups made before income existed keep importing. Each
+    /// snapshot carries its own expense/income kind.
+    var walletEntries: [WalletEntrySnapshot] = []
 
     init() {}
 
     private enum CodingKeys: String, CodingKey {
         case formatVersion, exportedAt, player
         case playSessions, trainingSessions, tournaments, matches, players
+        case walletEntries, expenses
     }
 
     /// Snapshots from older versions omit keys added later. Defaults only apply
@@ -243,6 +306,24 @@ nonisolated struct BackupBundle: Codable, Sendable {
         tournaments = try values.decodeIfPresent([TournamentSnapshot].self, forKey: .tournaments) ?? []
         matches = try values.decodeIfPresent([MatchSnapshot].self, forKey: .matches) ?? []
         players = try values.decodeIfPresent([PlayerSnapshot].self, forKey: .players) ?? []
+        if let current = try values.decodeIfPresent([WalletEntrySnapshot].self, forKey: .walletEntries) {
+            walletEntries = current
+        } else {
+            walletEntries = try values.decodeIfPresent([WalletEntrySnapshot].self, forKey: .expenses) ?? []
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(formatVersion, forKey: .formatVersion)
+        try values.encode(exportedAt, forKey: .exportedAt)
+        try values.encodeIfPresent(player, forKey: .player)
+        try values.encode(playSessions, forKey: .playSessions)
+        try values.encode(trainingSessions, forKey: .trainingSessions)
+        try values.encode(tournaments, forKey: .tournaments)
+        try values.encode(matches, forKey: .matches)
+        try values.encode(players, forKey: .players)
+        try values.encode(walletEntries, forKey: .walletEntries)
     }
 }
 
@@ -255,6 +336,7 @@ nonisolated struct ValidatedBackup: Sendable {
     var tournaments: [TournamentSnapshot] = []
     var matches: [MatchSnapshot] = []
     var players: [PlayerSnapshot] = []
+    var walletEntries: [WalletEntrySnapshot] = []
     var droppedGames = 0
 }
 
@@ -450,6 +532,7 @@ nonisolated struct ImportSummary: Equatable, Sendable {
     var tournaments = 0
     var matches = 0
     var players = 0
+    var walletEntries = 0
     var reusedTournaments = 0
     var droppedGames = 0
     var restoredProfile = false
@@ -461,6 +544,7 @@ nonisolated struct ImportSummary: Equatable, Sendable {
         if matches > 0 { parts.append("\(matches) match" + (matches == 1 ? "" : "es")) }
         if tournaments > 0 { parts.append("\(tournaments) tournament" + (tournaments == 1 ? "" : "s")) }
         if players > 0 { parts.append("\(players) player" + (players == 1 ? "" : "s")) }
+        if walletEntries > 0 { parts.append("\(walletEntries) entr" + (walletEntries == 1 ? "y" : "ies")) }
 
         let reusedNote = "\(reusedTournaments) tournament\(reusedTournaments == 1 ? "" : "s") already in Smash."
         var message: String
@@ -502,13 +586,15 @@ nonisolated enum Backup {
             goalTarget: PlayerGoal.target,
             appearance: AppearancePreference.current,
             dashboardPeriod: DashboardPeriod.current,
-            timeFormat: TimePreference.format
+            timeFormat: TimePreference.format,
+            currency: CurrencyPreference.code
         )
         bundle.playSessions = try context.fetch(FetchDescriptor<PlaySession>()).map(PlaySessionSnapshot.init)
         bundle.trainingSessions = try context.fetch(FetchDescriptor<TrainingSession>()).map(TrainingSessionSnapshot.init)
         bundle.tournaments = try context.fetch(FetchDescriptor<Tournament>()).map(TournamentSnapshot.init)
         bundle.matches = try context.fetch(FetchDescriptor<Match>()).map(MatchSnapshot.init)
         bundle.players = try context.fetch(FetchDescriptor<Player>()).map(PlayerSnapshot.init)
+        bundle.walletEntries = try context.fetch(FetchDescriptor<WalletEntry>()).map(WalletEntrySnapshot.init)
 
         return bundle
     }
@@ -544,7 +630,7 @@ nonisolated enum Backup {
         if let root = try? JSONSerialization.jsonObject(with: data),
            let json = root as? [String: Any] {
             var total = 0
-            for key in ["playSessions", "trainingSessions", "tournaments", "matches", "players"] {
+            for key in ["playSessions", "trainingSessions", "tournaments", "matches", "players", "walletEntries", "expenses"] {
                 let count = (json[key] as? [Any])?.count ?? 0
                 guard count <= BackupFormat.maxRecordsPerKind else {
                     throw Failure(message: "This backup contains too many records to import.")
@@ -570,6 +656,7 @@ nonisolated enum Backup {
         let counts = [
             bundle.playSessions.count, bundle.trainingSessions.count,
             bundle.tournaments.count, bundle.matches.count, bundle.players.count,
+            bundle.walletEntries.count,
         ]
         guard counts.allSatisfy({ $0 <= BackupFormat.maxRecordsPerKind }),
               counts.reduce(0, +) <= BackupFormat.maxTotalRecords else {
@@ -585,6 +672,7 @@ nonisolated enum Backup {
         result.matches = matches.map(\.match)
         result.droppedGames = matches.reduce(0) { $0 + $1.droppedGames }
         result.players = bundle.players.map(sanitize)
+        result.walletEntries = bundle.walletEntries.map(sanitize)
         return result
     }
 
@@ -613,6 +701,10 @@ nonisolated enum Backup {
         player.appearance = player.appearance.flatMap { AppearancePreference(rawValue: $0)?.rawValue }
         player.dashboardPeriod = player.dashboardPeriod.flatMap { DashboardPeriod.Period(rawValue: $0)?.rawValue }
         player.timeFormat = player.timeFormat.flatMap { TimePreference.Format(rawValue: $0)?.rawValue }
+        player.currency = player.currency.flatMap {
+            let normalized = $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            return CurrencyPreference.isValid(normalized) ? normalized : nil
+        }
         return player
     }
 
@@ -738,6 +830,21 @@ nonisolated enum Backup {
         return player
     }
 
+    private static func sanitize(_ snapshot: WalletEntrySnapshot) -> WalletEntrySnapshot {
+        var entry = snapshot
+        entry.date = boundedDate(entry.date)
+        entry.amountMinor = min(max(entry.amountMinor, 0), WalletEntry.maxAmountMinor)
+        let kind = MoneyKind(rawValue: entry.kind) ?? .expense
+        entry.kind = kind.rawValue
+        let category = text(entry.category, limit: 80)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        entry.category = category.isEmpty
+            ? (kind == .income ? IncomeCategory.other.rawValue : ExpenseCategory.other.rawValue)
+            : category
+        entry.notes = text(entry.notes)
+        return entry
+    }
+
     // MARK: Import
 
     /// Convenience for callers that already hold raw file bytes. Import is
@@ -803,6 +910,10 @@ nonisolated enum Backup {
                 snapshot.insert(into: context)
                 summary.players += 1
             }
+            for snapshot in backup.walletEntries {
+                snapshot.insert(into: context)
+                summary.walletEntries += 1
+            }
             try context.save()
         } catch {
             context.rollback()
@@ -832,6 +943,7 @@ nonisolated enum Backup {
         validated.tournaments = bundle.tournaments
         validated.matches = bundle.matches
         validated.players = bundle.players
+        validated.walletEntries = bundle.walletEntries
         return try apply(validated, into: context, restoreProfile: restoreProfile)
     }
 
@@ -849,6 +961,9 @@ nonisolated enum Backup {
         }
         if let timeFormat = player.timeFormat {
             PlayerProfile.setPersonalization(timeFormat, forKey: TimePreference.storageKey)
+        }
+        if let currency = player.currency {
+            PlayerProfile.setPersonalization(currency, forKey: CurrencyPreference.storageKey)
         }
     }
 }

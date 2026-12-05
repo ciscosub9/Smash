@@ -1,10 +1,10 @@
 import SwiftData
 import SwiftUI
 
-/// Root navigation: four tabs — Dashboard, Players, Sessions and Tournaments.
-/// Everything you log lives in Sessions, so there's one place to look and one
-/// way to add something. The player card, with Settings inside it, sits in the
-/// Dashboard's top-left corner.
+/// Root navigation: five tabs — Dashboard, Players, Sessions, Tournaments and
+/// Wallet. Everything you log lives in Sessions or Wallet, so there's one
+/// place to look for each kind of record. The player card, with Settings inside
+/// it, sits in the Dashboard's top-left corner.
 struct RootView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
@@ -16,7 +16,7 @@ struct RootView: View {
 
     @State private var selection = Tab.initialFromLaunchArguments
     /// Tabs are built on first visit and kept afterwards, so opening the app
-    /// doesn't materialize four independent query sets at once.
+    /// doesn't materialize five independent query sets at once.
     @State private var visitedTabs: Set<Tab> = [Tab.initialFromLaunchArguments]
     @State private var showOnboarding = !PlayerProfile.onboardingCompleted
     @State private var showTour = PlayerProfile.onboardingCompleted && !PlayerProfile.appTourCompleted
@@ -31,7 +31,7 @@ struct RootView: View {
     @State private var clock = CalendarClock()
 
     enum Tab: String, CaseIterable {
-        case dashboard, players, sessions, tournaments
+        case dashboard, players, sessions, wallet, tournaments
 
         /// Screenshots and UI tests can open the app directly on a tab:
         /// `simctl launch com.smashapp.smash -tab sessions`
@@ -49,6 +49,7 @@ struct RootView: View {
             tabContent(.players) { PlayersView() }
             tabContent(.sessions) { SessionsView() }
             tabContent(.tournaments) { TournamentListView() }
+            tabContent(.wallet) { WalletView() }
         }
         .onChange(of: selection) { _, tab in visitedTabs.insert(tab) }
         .sheet(isPresented: $showOnboarding) {
@@ -121,6 +122,7 @@ struct RootView: View {
         case .dashboard: Label("Dashboard", systemImage: "square.grid.2x2")
         case .players: Label("Players", systemImage: "person.2")
         case .sessions: Label("Sessions", systemImage: "figure.play")
+        case .wallet: Label("Wallet", systemImage: "dollarsign.circle")
         case .tournaments: Label("Tournaments", systemImage: "medal")
         }
     }
