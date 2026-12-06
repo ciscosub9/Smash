@@ -9,6 +9,7 @@ Free, open-source badminton tracking for iPhone and iPad.
 [![Platform](https://img.shields.io/badge/platform-iOS%2018+-black)](#)
 [![Swift](https://img.shields.io/badge/swift-6-orange)](#)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support%20Smash-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/shahbazcoow)
 
 
 </div>
