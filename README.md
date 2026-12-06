@@ -120,7 +120,7 @@ Issues and pull requests are welcome. If you're planning a big change, open an i
 
 Smash is free, open source and ad-free. If it's earned a coffee, you can leave one here — it goes toward keeping the app free and the lights on.
 
-<a href="https://buymeacoffee.com/shahbazcoow"><img src="https://img.buymeacoffee.com/button-api/?text=Buy%20me%20a%20coffee&amp;emoji=%E2%98%95&amp;slug=shahbazcoow&amp;button_colour=FFDD00&amp;font_colour=000000&amp;font_family=Cookie&amp;outline_colour=000000&amp;coffee_colour=ffffff" alt="Buy Me a Coffee" height="50"></a>
+<a href="https://buymeacoffee.com/shahbazcoow"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" height="48"></a>
 
 ## License
 
