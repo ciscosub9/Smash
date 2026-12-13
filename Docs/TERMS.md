@@ -16,6 +16,10 @@ Use Smash for anything lawful. Don't use it to infringe someone else's rights or
 
 Smash is a personal record-keeping tool, not a bank, accountant, tax adviser or financial adviser. You enter the amounts, categories and dates yourself. The currency setting changes how amounts are displayed; Smash doesn't convert existing amounts between currencies or verify them. Keep your own records for tax, accounting or financial purposes.
 
+## Optional tips
+
+You can leave a one-time tip under **Profile → Support Smash**. Payment runs through Apple In-App Purchase and is handled by Apple under its own terms. Smash doesn't receive your payment details. Tips are voluntary, don't unlock features, and refunds go through Apple's request-a-refund flow.
+
 ## Open source
 
 Smash is licensed under the [MIT license](../LICENSE). You can use, study, change and share the source under that license.

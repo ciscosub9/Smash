@@ -10,13 +10,17 @@ Nothing. There's no account, no analytics, no ad SDK, no crash reporting that se
 
 - By default, everything you log stays on your device in SwiftData, including play sessions, training, matches, tournaments, players and money entries.
 - Turn on iCloud sync and it goes into **your** iCloud account through CloudKit. Apple's privacy terms cover that storage. Smash has no server of its own and can't read your iCloud contents.
-- Your profile — name, skill level, avatar, activity goal and currency — follows your Storage choice. In local mode it stays on the device. In iCloud mode, and when you're signed in, it is mirrored through iCloud key-value storage so it follows you to your other devices.
+- Your profile and settings — name, skill level, avatar, activity goal, appearance, dashboard view, time format and currency — follow your Storage choice. In local mode they stay on the device. In iCloud mode, and when you're signed in, they are mirrored through iCloud key-value storage so they follow you to your other devices.
 - Backups are files you export yourself. They sit on your device until you share them. If you put a password on a backup, it's encrypted on your device with a key made from that password. We never see the password or the file.
 - Your profile picture is an icon that ships with the app, with a colour you choose. Smash doesn't ask for photo-library access.
 
 ## Reviews and links
 
 **Write an app review** opens Apple's StoreKit sheet. Anything you write goes to Apple, not to us. GitHub opens an external site with its own privacy policy.
+
+## Tips
+
+If you choose to leave a tip under **Profile → Support Smash**, the payment runs through Apple In-App Purchase. Apple handles the card and the transaction. Smash doesn't receive your payment details, and a tip doesn't unlock anything or change what the app stores.
 
 ## Children
 
