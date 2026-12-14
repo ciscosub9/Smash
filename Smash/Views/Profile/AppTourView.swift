@@ -21,7 +21,7 @@ struct AppTourView: View {
              message: "Court time, win rate and goal progress sit on one screen. Your avatar is in the top-left, with your profile and settings behind it.",
              tint: SmashColor.winText),
         Page(symbol: "figure.play", title: "Sessions",
-             message: "Tap the plus button to log Singles, Doubles or Training. The score goes in the same form as your court time. Everything lands in one Sessions list, newest first.",
+             message: "Tap the plus button to log Singles, Doubles, Training or Gym. The score goes in the same form as your court time. Everything lands in one Sessions list, newest first.",
              tint: SmashColor.infoText),
         Page(symbol: "person.2", title: "Players",
              message: "Save the people you play with and their levels. Pick them when you log a match, as an opponent or a partner.",

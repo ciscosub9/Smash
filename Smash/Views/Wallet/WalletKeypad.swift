@@ -9,6 +9,9 @@ struct WalletKeypad: View {
     let onSave: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .title) private var operationSize: CGFloat = 27
+    @ScaledMetric(relativeTo: .title) private var clearSize: CGFloat = 22
+    @ScaledMetric(relativeTo: .title) private var keySize: CGFloat = 26
 
     private enum Key: Identifiable {
         case digit(Int)
@@ -89,7 +92,7 @@ struct WalletKeypad: View {
             } label: {
                 keyLabel(
                     Text(operation.rawValue)
-                        .font(.system(size: 27, weight: .semibold, design: .rounded)),
+                        .font(.system(size: operationSize, weight: .semibold, design: .rounded)),
                     look: .operation(isActive)
                 )
             }
@@ -121,7 +124,7 @@ struct WalletKeypad: View {
             } label: {
                 keyLabel(
                     Text("AC")
-                        .font(.system(size: 22, weight: .semibold, design: .rounded))
+                        .font(.system(size: clearSize, weight: .semibold, design: .rounded))
                 )
             }
             .buttonStyle(KeyButtonStyle(reduceMotion: reduceMotion))
@@ -200,7 +203,7 @@ struct WalletKeypad: View {
 
     private func keyLabel(_ content: some View, look: KeyLook = .neutral) -> some View {
         content
-            .font(.system(size: 26, weight: .medium, design: .rounded))
+            .font(.system(size: keySize, weight: .medium, design: .rounded))
             .foregroundStyle(look.foreground)
             .frame(maxWidth: .infinity, minHeight: 50)
             .background(

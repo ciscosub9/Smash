@@ -2,32 +2,38 @@ import Foundation
 
 // MARK: - Pure aggregation logic, kept free of SwiftData so it can be tested directly.
 
-/// One day's combined activity across play and training.
+/// One day's combined activity across play, training and gym.
 struct DayActivity: Identifiable, Equatable {
     let day: Date
     let playMinutes: Int
     let trainingMinutes: Int
+    let gymMinutes: Int
     /// Number of sessions logged that day, used by the dashboard chart.
     let playCount: Int
     let trainingCount: Int
+    let gymCount: Int
 
     init(
         day: Date,
         playMinutes: Int,
         trainingMinutes: Int,
+        gymMinutes: Int = 0,
         playCount: Int = 0,
-        trainingCount: Int = 0
+        trainingCount: Int = 0,
+        gymCount: Int = 0
     ) {
         self.day = day
         self.playMinutes = playMinutes
         self.trainingMinutes = trainingMinutes
+        self.gymMinutes = gymMinutes
         self.playCount = playCount
         self.trainingCount = trainingCount
+        self.gymCount = gymCount
     }
 
     var id: Date { day }
-    var totalMinutes: Int { playMinutes + trainingMinutes }
-    var totalSessions: Int { playCount + trainingCount }
+    var totalMinutes: Int { playMinutes + trainingMinutes + gymMinutes }
+    var totalSessions: Int { playCount + trainingCount + gymCount }
 }
 
 /// Win/loss record for one opponent (or one segment).
@@ -96,15 +102,18 @@ enum Stats {
     static func dailyActivity(
         play: [PlaySession],
         training: [TrainingSession],
+        gym: [GymSession] = [],
         endingOn today: Date = .now,
         days: Int = 7,
         calendar: Calendar = .current
     ) -> [DayActivity] {
         let startOfToday = calendar.startOfDay(for: today)
-        var buckets: [Date: (play: Int, training: Int, playCount: Int, trainingCount: Int)] = [:]
+        var buckets: [Date: (
+            play: Int, training: Int, gym: Int, playCount: Int, trainingCount: Int, gymCount: Int
+        )] = [:]
         for offset in 0..<days {
             if let day = calendar.date(byAdding: .day, value: -offset, to: startOfToday) {
-                buckets[day] = (0, 0, 0, 0)
+                buckets[day] = (0, 0, 0, 0, 0, 0)
             }
         }
 
@@ -122,6 +131,13 @@ enum Stats {
             let day = calendar.startOfDay(for: session.date)
             if buckets[day] != nil { buckets[day]!.trainingCount += 1 }
         }
+        for session in gym where session.date <= today {
+            for portion in minutesByDay(startingAt: session.date, minutes: session.durationMinutes, calendar: calendar) {
+                if buckets[portion.day] != nil { buckets[portion.day]!.gym += portion.minutes }
+            }
+            let day = calendar.startOfDay(for: session.date)
+            if buckets[day] != nil { buckets[day]!.gymCount += 1 }
+        }
 
         return (0..<days).compactMap { offset in
             guard let day = calendar.date(byAdding: .day, value: -offset, to: startOfToday),
@@ -130,8 +146,10 @@ enum Stats {
                 day: day,
                 playMinutes: bucket.play,
                 trainingMinutes: bucket.training,
+                gymMinutes: bucket.gym,
                 playCount: bucket.playCount,
-                trainingCount: bucket.trainingCount
+                trainingCount: bucket.trainingCount,
+                gymCount: bucket.gymCount
             )
         }
         .sorted { $0.day < $1.day }
@@ -143,14 +161,17 @@ enum Stats {
     static func dailyActivity(
         play: [PlaySession],
         training: [TrainingSession],
+        gym: [GymSession] = [],
         in interval: DateInterval,
         calendar: Calendar = .current,
         now: Date = .now
     ) -> [DayActivity] {
-        var buckets: [Date: (play: Int, training: Int, playCount: Int, trainingCount: Int)] = [:]
+        var buckets: [Date: (
+            play: Int, training: Int, gym: Int, playCount: Int, trainingCount: Int, gymCount: Int
+        )] = [:]
         var day = calendar.startOfDay(for: interval.start)
         while day < interval.end {
-            buckets[day] = (0, 0, 0, 0)
+            buckets[day] = (0, 0, 0, 0, 0, 0)
             // A calendar that fails to advance must not spin here forever.
             guard let next = calendar.date(byAdding: .day, value: 1, to: day), next > day else { break }
             day = next
@@ -169,14 +190,23 @@ enum Stats {
             let key = calendar.startOfDay(for: session.date)
             if buckets[key] != nil { buckets[key]!.trainingCount += 1 }
         }
+        for session in gym where session.date <= now {
+            for portion in minutesByDay(startingAt: session.date, minutes: session.durationMinutes, calendar: calendar) {
+                if buckets[portion.day] != nil { buckets[portion.day]!.gym += portion.minutes }
+            }
+            let key = calendar.startOfDay(for: session.date)
+            if buckets[key] != nil { buckets[key]!.gymCount += 1 }
+        }
         return buckets.keys.sorted().map { day in
             let bucket = buckets[day]!
             return DayActivity(
                 day: day,
                 playMinutes: bucket.play,
                 trainingMinutes: bucket.training,
+                gymMinutes: bucket.gym,
                 playCount: bucket.playCount,
-                trainingCount: bucket.trainingCount
+                trainingCount: bucket.trainingCount,
+                gymCount: bucket.gymCount
             )
         }
     }
@@ -202,15 +232,16 @@ enum Stats {
     /// Half-open containment: `start <= date < end`. Foundation's
     /// `DateInterval.contains` includes the end, which would count an item
     /// logged at exactly the next period's start in both periods.
-    private static func contains(_ date: Date, in interval: DateInterval) -> Bool {
+    static func contains(_ date: Date, in interval: DateInterval) -> Bool {
         date >= interval.start && date < interval.end
     }
 
-    /// On-court minutes (play + training) inside a calendar interval. Minutes
-    /// from a session that crosses midnight are split between the two days.
+    /// Active minutes (play + training + gym) inside a calendar interval.
+    /// Minutes from a session that crosses midnight are split between days.
     static func totalMinutes(
         play: [PlaySession],
         training: [TrainingSession],
+        gym: [GymSession] = [],
         in interval: DateInterval,
         calendar: Calendar = .current,
         now: Date = .now
@@ -225,7 +256,12 @@ enum Stats {
             .flatMap { minutesByDay(startingAt: $0.date, minutes: $0.durationMinutes, calendar: calendar) }
             .filter { contains($0.day, in: interval) }
             .reduce(0) { $0 + $1.minutes }
-        return playMinutes + trainingMinutes
+        let gymMinutes = gym
+            .filter { $0.date <= now }
+            .flatMap { minutesByDay(startingAt: $0.date, minutes: $0.durationMinutes, calendar: calendar) }
+            .filter { contains($0.day, in: interval) }
+            .reduce(0) { $0 + $1.minutes }
+        return playMinutes + trainingMinutes + gymMinutes
     }
 
     /// Matches played inside a calendar interval. Future dates don't count.
@@ -238,12 +274,14 @@ enum Stats {
     static func activityStreak(
         play: [PlaySession],
         training: [TrainingSession],
+        gym: [GymSession] = [],
         calendar: Calendar = .current,
         now: Date = .now
     ) -> Int {
         let activeDays = Set(
             (play.filter { $0.date <= now }.map { calendar.startOfDay(for: $0.date) }
-                + training.filter { $0.date <= now }.map { calendar.startOfDay(for: $0.date) })
+                + training.filter { $0.date <= now }.map { calendar.startOfDay(for: $0.date) }
+                + gym.filter { $0.date <= now }.map { calendar.startOfDay(for: $0.date) })
         )
         guard !activeDays.isEmpty else { return 0 }
 
@@ -266,17 +304,19 @@ enum Stats {
 
     // MARK: Goals
 
-    /// Sessions (play + training) whose date falls inside `interval`.
+    /// Sessions (play + training + gym) whose date falls inside `interval`.
     /// Matches don't count — they're games played *within* sessions.
     /// Future dates don't count either.
     static func sessions(
         play: [PlaySession],
         training: [TrainingSession],
+        gym: [GymSession] = [],
         in interval: DateInterval,
         now: Date = .now
     ) -> Int {
         play.filter { contains($0.date, in: interval) && $0.date <= now }.count
             + training.filter { contains($0.date, in: interval) && $0.date <= now }.count
+            + gym.filter { contains($0.date, in: interval) && $0.date <= now }.count
     }
 
     /// The calendar interval for the user's goal cadence at `date`.
@@ -299,6 +339,7 @@ enum Stats {
     static func goalStreak(
         play: [PlaySession],
         training: [TrainingSession],
+        gym: [GymSession] = [],
         kind: GoalKind,
         target: Int,
         calendar: Calendar = .current,
@@ -315,7 +356,7 @@ enum Stats {
 
         let component: Calendar.Component = kind == .weekly ? .weekOfYear : .month
         func met(_ interval: DateInterval) -> Bool {
-            sessions(play: play, training: training, in: interval, now: now) >= target
+            sessions(play: play, training: training, gym: gym, in: interval, now: now) >= target
         }
         func previous(_ interval: DateInterval) -> DateInterval? {
             guard let start = periodCalendar.date(byAdding: component, value: -1, to: interval.start),

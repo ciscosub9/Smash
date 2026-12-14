@@ -112,7 +112,7 @@ struct OnboardingView: View {
 
             GoalControls(kindRaw: $goalKindRaw, target: $goalTarget)
 
-            Text("Your goal counts court time and training sessions.")
+            Text("Your goal counts play, training and gym sessions.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

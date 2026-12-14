@@ -77,6 +77,7 @@ struct PlayersView: View {
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Players")
+            .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Name, level, note…")
             .overlay(alignment: .bottomTrailing) {
                 Button { showAdd = true } label: {
@@ -260,6 +261,8 @@ struct PlayerSessionsView: View {
             return SessionGrouping.references(player.name, in: [match.opponent, match.partner])
         case .training:
             return false
+        case .gym:
+            return false
         }
     }
 
@@ -316,6 +319,8 @@ struct PlayerSessionsView: View {
             .cardStyle()
         case .training:
             EmptyView()
+        case .gym:
+            EmptyView()
         }
     }
 }
@@ -328,6 +333,7 @@ struct PlayerFormView: View {
     @Query(sort: \Player.name) private var players: [Player]
 
     let player: Player?
+    private let onSaved: ((Player) -> Void)?
 
     @State private var name = ""
     @State private var level: SkillLevel?
@@ -336,8 +342,9 @@ struct PlayerFormView: View {
     @State private var isSaving = false
     @State private var didPopulate = false
 
-    init(player: Player? = nil) {
+    init(player: Player? = nil, onSaved: ((Player) -> Void)? = nil) {
         self.player = player
+        self.onSaved = onSaved
     }
 
     private var trimmedName: String {
@@ -417,13 +424,17 @@ struct PlayerFormView: View {
 
         isSaving = true
         let cleanNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        let saved: Player
         if let player {
             player.name = cleanName
             player.level = level
             player.notes = cleanNotes.isEmpty ? nil : cleanNotes
+            saved = player
         } else {
-            context.insert(Player(name: cleanName, level: level, notes: cleanNotes.isEmpty ? nil : cleanNotes))
+            saved = Player(name: cleanName, level: level, notes: cleanNotes.isEmpty ? nil : cleanNotes)
+            context.insert(saved)
         }
+        onSaved?(saved)
         dismiss()
     }
 }

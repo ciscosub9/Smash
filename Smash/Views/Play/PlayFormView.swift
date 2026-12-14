@@ -17,6 +17,16 @@ struct PlayFormView: View {
     @State private var opponentOne = ""
     @State private var opponentTwo = ""
     @State private var partner = ""
+    /// Which picker asked to create a player, so the new name lands in that slot.
+    @State private var addingPlayerFor: PlayerSlot?
+
+    private enum PlayerSlot: String, Identifiable {
+        case partner, opponentOne, opponentTwo
+        var id: String { rawValue }
+    }
+
+    /// Picker tag that opens the New player sheet instead of selecting a name.
+    private static let addPlayerTag = "\u{0}add-player"
     /// Older records can carry a level even when the opponent isn't in Players.
     /// It is kept only as a fallback; new sessions read the level from Players.
     @State private var storedOpponentLevel: SkillLevel?
@@ -131,14 +141,10 @@ struct PlayFormView: View {
                     LabeledContent("Format", value: MatchFormat.singleGame.label(for: pointSystem))
                 }
                 if discipline.usesPartner {
-                    if savedPlayers.isEmpty {
-                        TextField("Partner", text: $partner)
-                            .textInputAutocapitalization(.words)
-                    } else {
-                        Picker("Partner", selection: $partner) {
-                            Text("Choose a player").tag("")
-                            ForEach(savedPlayers) { Text($0.name).tag($0.name) }
-                        }
+                    Picker("Partner", selection: playerChoice($partner, slot: .partner)) {
+                        Text("Choose a player").tag("")
+                        ForEach(savedPlayers) { Text($0.name).tag($0.name) }
+                        Text("Add new player…").tag(Self.addPlayerTag)
                     }
                 }
 
@@ -188,6 +194,15 @@ struct PlayFormView: View {
                 pointSystem: pointSystem,
                 format: format
             )
+        }
+        .sheet(item: $addingPlayerFor) { slot in
+            PlayerFormView { player in
+                switch slot {
+                case .partner: partner = player.name
+                case .opponentOne: opponentOne = player.name
+                case .opponentTwo: opponentTwo = player.name
+                }
+            }
         }
         .alert("Missing information", isPresented: $showValidation) {
             Button("OK", role: .cancel) {}
@@ -259,30 +274,37 @@ struct PlayFormView: View {
 
     private var opponentPickers: some View {
         Group {
-            if savedPlayers.isEmpty {
-                TextField(opponentCount == 1 ? "Opponent name" : "First opponent", text: $opponentOne)
-                    .textInputAutocapitalization(.words)
-                if opponentCount == 2 {
-                    TextField("Second opponent", text: $opponentTwo)
-                        .textInputAutocapitalization(.words)
+            Picker(opponentCount == 1 ? "Opponent" : "First opponent", selection: playerChoice($opponentOne, slot: .opponentOne)) {
+                Text("Choose a player").tag("")
+                ForEach(availableOpponents(excluding: opponentTwo)) {
+                    Text($0.name).tag($0.name)
                 }
-            } else {
-                Picker(opponentCount == 1 ? "Opponent" : "First opponent", selection: $opponentOne) {
+                Text("Add new player…").tag(Self.addPlayerTag)
+            }
+            if opponentCount == 2 {
+                Picker("Second opponent", selection: playerChoice($opponentTwo, slot: .opponentTwo)) {
                     Text("Choose a player").tag("")
-                    ForEach(availableOpponents(excluding: opponentTwo)) {
+                    ForEach(availableOpponents(excluding: opponentOne)) {
                         Text($0.name).tag($0.name)
                     }
-                }
-                if opponentCount == 2 {
-                    Picker("Second opponent", selection: $opponentTwo) {
-                        Text("Choose a player").tag("")
-                        ForEach(availableOpponents(excluding: opponentOne)) {
-                            Text($0.name).tag($0.name)
-                        }
-                    }
+                    Text("Add new player…").tag(Self.addPlayerTag)
                 }
             }
         }
+    }
+
+    /// Routes the picker's "add player" tag into the sheet instead of a selection.
+    private func playerChoice(_ selection: Binding<String>, slot: PlayerSlot) -> Binding<String> {
+        Binding(
+            get: { selection.wrappedValue },
+            set: { value in
+                if value == Self.addPlayerTag {
+                    addingPlayerFor = slot
+                } else {
+                    selection.wrappedValue = value
+                }
+            }
+        )
     }
 
     /// One string for the linked Match. Doubles keeps both names.

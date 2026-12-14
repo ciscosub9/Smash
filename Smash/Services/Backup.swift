@@ -114,10 +114,70 @@ nonisolated struct TrainingSessionSnapshot: Codable, Sendable {
     }
 }
 
+nonisolated struct GymSessionSnapshot: Codable, Sendable {
+    var date: Date
+    var durationMinutes: Int
+    var focusAreas: [String]
+    var workoutDescription: String
+    var exerciseNames: [String]
+    var exerciseSets: [Int]
+    var exerciseReps: [Int]
+    var exerciseWeights: [Double]
+    var notes: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case date, durationMinutes, focusAreas, workoutDescription
+        case exerciseNames, exerciseSets, exerciseReps, exerciseWeights, notes
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        date = try values.decode(Date.self, forKey: .date)
+        durationMinutes = try values.decode(Int.self, forKey: .durationMinutes)
+        focusAreas = try values.decodeIfPresent([String].self, forKey: .focusAreas) ?? []
+        workoutDescription = try values.decodeIfPresent(String.self, forKey: .workoutDescription) ?? ""
+        exerciseNames = try values.decodeIfPresent([String].self, forKey: .exerciseNames) ?? []
+        exerciseSets = try values.decodeIfPresent([Int].self, forKey: .exerciseSets) ?? []
+        exerciseReps = try values.decodeIfPresent([Int].self, forKey: .exerciseReps) ?? []
+        exerciseWeights = try values.decodeIfPresent([Double].self, forKey: .exerciseWeights) ?? []
+        notes = try values.decodeIfPresent(String.self, forKey: .notes)
+    }
+
+    init(_ session: GymSession) {
+        date = session.date
+        durationMinutes = session.durationMinutes
+        focusAreas = session.focusAreas
+        workoutDescription = session.workoutDescription
+        exerciseNames = session.exerciseNames
+        exerciseSets = session.exerciseSets
+        exerciseReps = session.exerciseReps
+        exerciseWeights = session.exerciseWeights
+        notes = session.notes
+    }
+
+    func insert(into context: ModelContext) {
+        let session = GymSession()
+        session.date = date
+        session.durationMinutes = durationMinutes
+        session.focusAreas = focusAreas
+        session.workoutDescription = workoutDescription
+        session.exerciseNames = exerciseNames
+        session.exerciseSets = exerciseSets
+        session.exerciseReps = exerciseReps
+        session.exerciseWeights = exerciseWeights
+        session.notes = notes
+        context.insert(session)
+    }
+}
+
 nonisolated struct TournamentSnapshot: Codable, Sendable {
     var id: UUID
     var name: String
     var type: String
+    /// Optional so backups made before these fields existed still import.
+    var discipline: String?
+    var ageGroup: String?
+    var tier: String?
     var startDate: Date
     var endDate: Date?
     var placement: String?
@@ -127,6 +187,9 @@ nonisolated struct TournamentSnapshot: Codable, Sendable {
         id = tournament.id
         name = tournament.name
         type = tournament.typeRaw
+        discipline = tournament.disciplineRaw
+        ageGroup = tournament.ageGroupRaw
+        tier = tournament.tierRaw
         startDate = tournament.startDate
         endDate = tournament.endDate
         placement = tournament.placementRaw
@@ -138,6 +201,9 @@ nonisolated struct TournamentSnapshot: Codable, Sendable {
         tournament.id = id
         tournament.name = name
         tournament.typeRaw = type
+        tournament.disciplineRaw = discipline ?? Discipline.singles.rawValue
+        tournament.ageGroupRaw = ageGroup ?? AgeGroup.open.rawValue
+        tournament.tierRaw = tier ?? TournamentTier.club.rawValue
         tournament.startDate = startDate
         tournament.endDate = endDate
         tournament.placementRaw = placement
@@ -278,6 +344,7 @@ nonisolated struct BackupBundle: Codable, Sendable {
     var player: PlayerProfileSnapshot?
     var playSessions: [PlaySessionSnapshot] = []
     var trainingSessions: [TrainingSessionSnapshot] = []
+    var gymSessions: [GymSessionSnapshot] = []
     var tournaments: [TournamentSnapshot] = []
     var matches: [MatchSnapshot] = []
     var players: [PlayerSnapshot] = []
@@ -290,7 +357,7 @@ nonisolated struct BackupBundle: Codable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case formatVersion, exportedAt, player
-        case playSessions, trainingSessions, tournaments, matches, players
+        case playSessions, trainingSessions, gymSessions, tournaments, matches, players
         case walletEntries, expenses
     }
 
@@ -303,6 +370,7 @@ nonisolated struct BackupBundle: Codable, Sendable {
         player = try values.decodeIfPresent(PlayerProfileSnapshot.self, forKey: .player)
         playSessions = try values.decodeIfPresent([PlaySessionSnapshot].self, forKey: .playSessions) ?? []
         trainingSessions = try values.decodeIfPresent([TrainingSessionSnapshot].self, forKey: .trainingSessions) ?? []
+        gymSessions = try values.decodeIfPresent([GymSessionSnapshot].self, forKey: .gymSessions) ?? []
         tournaments = try values.decodeIfPresent([TournamentSnapshot].self, forKey: .tournaments) ?? []
         matches = try values.decodeIfPresent([MatchSnapshot].self, forKey: .matches) ?? []
         players = try values.decodeIfPresent([PlayerSnapshot].self, forKey: .players) ?? []
@@ -320,6 +388,7 @@ nonisolated struct BackupBundle: Codable, Sendable {
         try values.encodeIfPresent(player, forKey: .player)
         try values.encode(playSessions, forKey: .playSessions)
         try values.encode(trainingSessions, forKey: .trainingSessions)
+        try values.encode(gymSessions, forKey: .gymSessions)
         try values.encode(tournaments, forKey: .tournaments)
         try values.encode(matches, forKey: .matches)
         try values.encode(players, forKey: .players)
@@ -333,6 +402,7 @@ nonisolated struct ValidatedBackup: Sendable {
     var player: PlayerProfileSnapshot?
     var playSessions: [PlaySessionSnapshot] = []
     var trainingSessions: [TrainingSessionSnapshot] = []
+    var gymSessions: [GymSessionSnapshot] = []
     var tournaments: [TournamentSnapshot] = []
     var matches: [MatchSnapshot] = []
     var players: [PlayerSnapshot] = []
@@ -511,6 +581,8 @@ nonisolated enum BackupFormat {
     static let maxContinuousGames = 20
     static let maxPointsPerGame = 1_000
     static let maxDrillsPerSession = 50
+    static let maxExercisesPerSession = 50
+    static let maxWeightKg = 1_000.0
     static let maxTextLength = 20_000
     /// Imported dates are clamped so a malformed file can't push an extreme
     /// timestamp into date formatting or stats calculations.
@@ -529,6 +601,7 @@ nonisolated enum BackupFormat {
 nonisolated struct ImportSummary: Equatable, Sendable {
     var playSessions = 0
     var trainingSessions = 0
+    var gymSessions = 0
     var tournaments = 0
     var matches = 0
     var players = 0
@@ -541,6 +614,7 @@ nonisolated struct ImportSummary: Equatable, Sendable {
         var parts: [String] = []
         if playSessions > 0 { parts.append("\(playSessions) play") }
         if trainingSessions > 0 { parts.append("\(trainingSessions) training") }
+        if gymSessions > 0 { parts.append("\(gymSessions) gym") }
         if matches > 0 { parts.append("\(matches) match" + (matches == 1 ? "" : "es")) }
         if tournaments > 0 { parts.append("\(tournaments) tournament" + (tournaments == 1 ? "" : "s")) }
         if players > 0 { parts.append("\(players) player" + (players == 1 ? "" : "s")) }
@@ -591,6 +665,7 @@ nonisolated enum Backup {
         )
         bundle.playSessions = try context.fetch(FetchDescriptor<PlaySession>()).map(PlaySessionSnapshot.init)
         bundle.trainingSessions = try context.fetch(FetchDescriptor<TrainingSession>()).map(TrainingSessionSnapshot.init)
+        bundle.gymSessions = try context.fetch(FetchDescriptor<GymSession>()).map(GymSessionSnapshot.init)
         bundle.tournaments = try context.fetch(FetchDescriptor<Tournament>()).map(TournamentSnapshot.init)
         bundle.matches = try context.fetch(FetchDescriptor<Match>()).map(MatchSnapshot.init)
         bundle.players = try context.fetch(FetchDescriptor<Player>()).map(PlayerSnapshot.init)
@@ -630,7 +705,10 @@ nonisolated enum Backup {
         if let root = try? JSONSerialization.jsonObject(with: data),
            let json = root as? [String: Any] {
             var total = 0
-            for key in ["playSessions", "trainingSessions", "tournaments", "matches", "players", "walletEntries", "expenses"] {
+            for key in [
+                "playSessions", "trainingSessions", "gymSessions", "tournaments",
+                "matches", "players", "walletEntries", "expenses",
+            ] {
                 let count = (json[key] as? [Any])?.count ?? 0
                 guard count <= BackupFormat.maxRecordsPerKind else {
                     throw Failure(message: "This backup contains too many records to import.")
@@ -655,7 +733,8 @@ nonisolated enum Backup {
 
         let counts = [
             bundle.playSessions.count, bundle.trainingSessions.count,
-            bundle.tournaments.count, bundle.matches.count, bundle.players.count,
+            bundle.gymSessions.count, bundle.tournaments.count,
+            bundle.matches.count, bundle.players.count,
             bundle.walletEntries.count,
         ]
         guard counts.allSatisfy({ $0 <= BackupFormat.maxRecordsPerKind }),
@@ -667,6 +746,7 @@ nonisolated enum Backup {
         result.player = sanitize(bundle.player)
         result.playSessions = bundle.playSessions.map(sanitize)
         result.trainingSessions = bundle.trainingSessions.map(sanitize)
+        result.gymSessions = bundle.gymSessions.map(sanitize)
         result.tournaments = bundle.tournaments.map(sanitize)
         let matches = bundle.matches.map(sanitize)
         result.matches = matches.map(\.match)
@@ -752,11 +832,47 @@ nonisolated enum Backup {
         return session
     }
 
+    private static func sanitize(_ snapshot: GymSessionSnapshot) -> GymSessionSnapshot {
+        var session = snapshot
+        session.date = boundedDate(session.date)
+        session.durationMinutes = duration(session.durationMinutes)
+        session.focusAreas = Array(session.focusAreas.prefix(50).map { String($0.prefix(100)) })
+        session.workoutDescription = text(session.workoutDescription) ?? ""
+        session.notes = text(session.notes)
+
+        let names = Array(session.exerciseNames.prefix(BackupFormat.maxExercisesPerSession)
+            .map { String($0.prefix(200)) }
+            .filter { !$0.isEmpty })
+
+        // Parallel arrays always match the exercise count: pad or trim instead
+        // of letting a malformed file leave the card reading past an index.
+        var sets = Array(session.exerciseSets.prefix(names.count))
+        sets.append(contentsOf: repeatElement(3, count: names.count - sets.count))
+        var reps = Array(session.exerciseReps.prefix(names.count))
+        reps.append(contentsOf: repeatElement(10, count: names.count - reps.count))
+        var weights = Array(session.exerciseWeights.prefix(names.count))
+        weights.append(contentsOf: repeatElement(0, count: names.count - weights.count))
+
+        session.exerciseNames = names
+        session.exerciseSets = sets.map { min(max($0, 1), 20) }
+        session.exerciseReps = reps.map { min(max($0, 1), 100) }
+        session.exerciseWeights = weights.map {
+            guard $0.isFinite else { return 0 }
+            return min(max($0, 0), BackupFormat.maxWeightKg)
+        }
+        return session
+    }
+
     private static func sanitize(_ snapshot: TournamentSnapshot) -> TournamentSnapshot {
         var tournament = snapshot
         tournament.name = text(tournament.name, limit: 200) ?? ""
         tournament.type = (TournamentType(rawValue: tournament.type) ?? .roundRobin).rawValue
-        tournament.placement = tournament.placement.flatMap { Placement(rawValue: $0)?.rawValue }
+        tournament.discipline = (Discipline(rawValue: tournament.discipline ?? "") ?? .singles).rawValue
+        tournament.ageGroup = (AgeGroup(rawValue: tournament.ageGroup ?? "") ?? .open).rawValue
+        tournament.tier = (TournamentTier(rawValue: tournament.tier ?? "") ?? .club).rawValue
+        tournament.placement = tournament.placement.flatMap { raw in
+            (raw == Placement.legacyThirdRaw ? Placement.semiFinal : Placement(rawValue: raw))?.rawValue
+        }
         tournament.strategyNotes = text(tournament.strategyNotes)
         tournament.startDate = boundedDate(tournament.startDate)
         tournament.endDate = tournament.endDate.map(boundedDate)
@@ -902,6 +1018,10 @@ nonisolated enum Backup {
                 snapshot.insert(into: context)
                 summary.trainingSessions += 1
             }
+            for snapshot in backup.gymSessions {
+                snapshot.insert(into: context)
+                summary.gymSessions += 1
+            }
             for snapshot in backup.matches {
                 snapshot.insert(into: context, tournament: snapshot.tournamentID.flatMap { tournamentsById[$0] })
                 summary.matches += 1
@@ -940,6 +1060,7 @@ nonisolated enum Backup {
         validated.player = bundle.player
         validated.playSessions = bundle.playSessions
         validated.trainingSessions = bundle.trainingSessions
+        validated.gymSessions = bundle.gymSessions
         validated.tournaments = bundle.tournaments
         validated.matches = bundle.matches
         validated.players = bundle.players

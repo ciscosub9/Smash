@@ -460,28 +460,32 @@ struct MonthAuditStatsTests {
             matches: seed.matches.filter { $0 !== seed.futureMatch }, now: seed.now, calendar: seed.cal
         )
         #expect(withFuture == withoutFuture)
-        #expect(withFuture.matchesRated == 38)
+        #expect(withFuture.matchesRated == 42)
         let insights = CoachInsights.insights(matches: seed.matches, now: seed.now, calendar: seed.cal)
         #expect(!insights.isEmpty)
         #expect(insights.contains { $0.id == "form" })
         #expect(insights.allSatisfy { !$0.evidence.contains("Future") })
     }
 
-    @Test("The 30-day form window shifts by one day when the clock crosses the month")
-    func coachWindowAtRollover() {
+    @Test("The lifetime rating keeps old matches while the trend window shifts at the month boundary")
+    func coachRatingAtRollover() {
         let seed = MonthSeed()
         let atRollover = CoachInsights.rating(matches: seed.matches, now: seed.now, calendar: seed.cal)
         let lastMomentOfOctober = MonthSeed.date(10, 31, 23, 59, 59, calendar: seed.cal)
         let beforeRollover = CoachInsights.rating(
             matches: seed.matches, now: lastMomentOfOctober, calendar: seed.cal
         )
-        #expect(atRollover.matchesRated == 38)
-        #expect(beforeRollover.matchesRated == 39)
+        // Every past match stays in the lifetime score, even after 30 days.
+        #expect(atRollover.matchesRated == 42)
+        #expect(beforeRollover.matchesRated == 41)
+        // The trend still only measures the recent window.
+        #expect(atRollover.recentMatchesRated == 38)
+        #expect(beforeRollover.recentMatchesRated == 39)
         #expect(atRollover.history.map(\.date) == atRollover.history.map(\.date).sorted())
         #expect(atRollover.current == atRollover.history.last?.rating)
         #expect(atRollover.trend == atRollover.current - atRollover.starting)
         #expect(atRollover.peak >= atRollover.current)
-        #expect(atRollover.matchesRatedLabel == "38 matches rated")
+        #expect(atRollover.matchesRatedLabel == "42 matches rated")
     }
 }
 
@@ -491,7 +495,7 @@ struct MonthAuditStatsTests {
 @MainActor
 struct MonthAuditWidgetTests {
     private func makeContainer() -> ModelContainer {
-        let schema = Schema([Player.self, PlaySession.self, TrainingSession.self, Match.self, Tournament.self])
+        let schema = Schema([Player.self, PlaySession.self, TrainingSession.self, GymSession.self, Match.self, Tournament.self])
         let config = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         return try! ModelContainer(for: schema, configurations: [config])
     }
@@ -557,7 +561,7 @@ struct MonthAuditWidgetTests {
         DashboardPeriod.current = .monthly
         PlayerGoal.restore(kind: .monthly, target: 10)
 
-        let snapshot = WidgetSnapshotBuilder.make(context: container.mainContext, now: now)
+        let snapshot = try WidgetSnapshotBuilder.make(context: container.mainContext, now: now)
         #expect(snapshot.periodLabel == "This month")
         #expect(snapshot.matchesPlayed == 1)
         #expect(snapshot.wins == 0)
@@ -596,7 +600,7 @@ struct MonthAuditWidgetTests {
         )
 
         DashboardPeriod.current = .weekly
-        let snapshot = WidgetSnapshotBuilder.make(context: container.mainContext, now: now)
+        let snapshot = try WidgetSnapshotBuilder.make(context: container.mainContext, now: now)
 
         #expect(snapshot.wins == 1)
         #expect(snapshot.losses == 0)
@@ -623,7 +627,7 @@ struct MonthAuditWidgetTests {
         DashboardPeriod.current = .monthly
         PlayerGoal.restore(kind: .weekly, target: 4)
 
-        let snapshot = WidgetSnapshotBuilder.make(context: container.mainContext, now: now)
+        let snapshot = try WidgetSnapshotBuilder.make(context: container.mainContext, now: now)
         #expect(snapshot.periodLabel == "This month")
         #expect(snapshot.goalLabel == "Weekly goal")
         #expect(snapshot.matchesPlayed == 1) // only the November 1 loss has happened
@@ -649,7 +653,7 @@ struct MonthAuditWidgetTests {
         PlayerGoal.restore(kind: .weekly, target: 4)
 
         let rollover = localDate(calendar, 11, 1, 3, 0)
-        let weekly = WidgetSnapshotBuilder.make(context: container.mainContext, now: rollover)
+        let weekly = try WidgetSnapshotBuilder.make(context: container.mainContext, now: rollover)
         #expect(weekly.periodLabel == "This week")
         #expect(weekly.matchesPlayed == 2)
         #expect(weekly.courtMinutes == 135)
@@ -658,7 +662,7 @@ struct MonthAuditWidgetTests {
         #expect(weekly.goalProgress == 0.5)
 
         let nextDay = localDate(calendar, 11, 2, 3, 0)
-        let nextWeekly = WidgetSnapshotBuilder.make(context: container.mainContext, now: nextDay)
+        let nextWeekly = try WidgetSnapshotBuilder.make(context: container.mainContext, now: nextDay)
         #expect(nextWeekly.periodLabel == "This week")
         #expect(nextWeekly.matchesPlayed == 0) // Nov 2 draw and Nov 3 win are still ahead
         #expect(nextWeekly.courtMinutes == 0)
@@ -667,7 +671,7 @@ struct MonthAuditWidgetTests {
 
         DashboardPeriod.current = .monthly
         PlayerGoal.restore(kind: .monthly, target: 10)
-        let nextMonthly = WidgetSnapshotBuilder.make(context: container.mainContext, now: nextDay)
+        let nextMonthly = try WidgetSnapshotBuilder.make(context: container.mainContext, now: nextDay)
         #expect(nextMonthly.matchesPlayed == 1)
         #expect(nextMonthly.courtMinutes == 150)
         #expect(nextMonthly.goalCount == 2)
@@ -680,7 +684,7 @@ struct MonthAuditWidgetTests {
 @MainActor
 struct MonthAuditBackupTests {
     private func makeContainer() -> ModelContainer {
-        let schema = Schema([Player.self, PlaySession.self, TrainingSession.self, Match.self, Tournament.self])
+        let schema = Schema([Player.self, PlaySession.self, TrainingSession.self, GymSession.self, Match.self, Tournament.self])
         let config = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         return try! ModelContainer(for: schema, configurations: [config])
     }
@@ -949,5 +953,12 @@ struct StorageFallbackTests {
         let store = SmashStore(syncMode: .iCloud)
         #expect(store.syncMode == .local)
         #expect(store.iCloudUnavailable)
+    }
+
+    @Test("Only a missing account leaves the iCloud container")
+    func fallbackDecision() {
+        #expect(SmashStore.shouldFallbackFromCloud(status: .exists, accountAvailable: true) == false)
+        #expect(SmashStore.shouldFallbackFromCloud(status: .unavailable("Network error"), accountAvailable: true) == false)
+        #expect(SmashStore.shouldFallbackFromCloud(status: .unavailable("No account"), accountAvailable: false) == true)
     }
 }

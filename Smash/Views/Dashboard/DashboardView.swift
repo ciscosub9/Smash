@@ -7,12 +7,15 @@ struct DashboardView: View {
     @Environment(CalendarClock.self) private var clock
     @Query(sort: \PlaySession.date, order: .reverse) private var playSessions: [PlaySession]
     @Query(sort: \TrainingSession.date, order: .reverse) private var trainingSessions: [TrainingSession]
+    @Query(sort: \GymSession.date, order: .reverse) private var gymSessions: [GymSession]
     @Query(sort: \Match.date, order: .reverse) private var matches: [Match]
 
     /// Screenshots and UI tests can open the player card directly:
     /// `simctl launch com.smashapp.smash -settings`
     @State private var showProfile = CommandLine.arguments.contains("-settings")
     @State private var showSearch = false
+    /// Screenshots can open the tip jar directly: `simctl launch … -tips`.
+    @State private var showTipJar = CommandLine.arguments.contains("-tips")
     @AppStorage(PlayerProfile.avatarKey) private var playerAvatar = PlayerProfile.defaultAvatar
     @AppStorage(PlayerProfile.avatarColorKey) private var playerAvatarColor = PlayerProfile.defaultAvatarColor
     @AppStorage(AppearancePreference.storageKey) private var appearanceRaw = AppearancePreference.dark.rawValue
@@ -22,9 +25,99 @@ struct DashboardView: View {
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// Rating and Coach's Corner replay every match, so build them only when
+    /// the data or the day changes, not on every body pass.
+    @State private var coachDeck: CoachDeck?
+
+    private struct CoachDeck {
+        let rating: FormRating
+        let insights: [CoachInsight]
+    }
+
     /// The scheme actually in effect — an explicit preference, or the system's.
     private var isDark: Bool {
         (AppearancePreference(rawValue: appearanceRaw)?.colorScheme ?? systemColorScheme) == .dark
+    }
+
+    /// Greeting block at the top of the Dashboard. The avatar, hello and the
+    /// three top actions share one row so nothing sits on a separate bar. The
+    /// name is whatever the player added to their profile, and "Shuttler"
+    /// stands in until they do, so the tab always opens as a hello.
+    private var greetingHeader: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 10) {
+                Button {
+                    showProfile = true
+                } label: {
+                    ToolbarAvatarView(name: playerAvatar, color: playerAvatarColor)
+                        .frame(width: 40, height: 40)
+                }
+                .buttonStyle(PressableStyle())
+                .sensoryFeedback(.selection, trigger: showProfile)
+                .accessibilityLabel("Profile")
+
+                Text("Hey \(greetingName)")
+                    .font(.title.bold())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .truncationMode(.tail)
+                    .accessibilityElement(children: .combine)
+
+                Spacer(minLength: 4)
+
+                headerButton("magnifyingglass", label: "Search everything") {
+                    showSearch = true
+                }
+
+                headerButton(
+                    "cup.and.heat.waves.fill",
+                    label: "Buy the developer a coffee",
+                    tint: TipStyle.coffee(isDark: isDark)
+                ) {
+                    showTipJar = true
+                }
+
+                headerButton(
+                    isDark ? "sun.max.fill" : "moon.fill",
+                    label: isDark ? "Switch to light mode" : "Switch to dark mode"
+                ) {
+                    appearanceRaw = (isDark ? AppearancePreference.light : .dark).rawValue
+                }
+                .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: isDark)
+                .sensoryFeedback(.selection, trigger: appearanceRaw)
+            }
+            // The avatar's circle paints a couple of points inside its frame,
+            // so nudge the row back to sit optically level with the title's
+            // first glyph below it.
+            .offset(x: -2)
+
+            Text("Dashboard")
+                .font(.title2.bold())
+        }
+    }
+
+    private func headerButton(
+        _ symbol: String,
+        label: String,
+        tint: Color = .primary,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(.body, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 32, height: 32)
+                .contentTransition(.symbolEffect(.replace))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel(label)
+    }
+
+    /// The player's profile name, trimmed; "Shuttler" when it's empty.
+    private var greetingName: String {
+        let name = PlayerProfile.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? "Shuttler" : name
     }
 
     var body: some View {
@@ -37,6 +130,7 @@ struct DashboardView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(spacing: 16) {
+                    self.greetingHeader
                     Deferred {
                         self.statGrid(
                             periodWord: periodWord,
@@ -45,15 +139,7 @@ struct DashboardView: View {
                         )
                     }
                     Deferred {
-                        // Rating feeds both cards; build it once for the pair.
-                        let rating = self.formRating
-                        let insights = CoachInsights.insights(
-                            matches: self.matches, now: self.now, rating: rating
-                        )
-                        return VStack(spacing: 16) {
-                            CoachCornerView(insights: insights)
-                            self.formRatingCard(rating: rating)
-                        }
+                        if let deck = coachDeck { coachDeckView(deck) }
                     }
                     Deferred {
                         if let goal = self.goalProgress { self.goalCard(progress: goal) }
@@ -62,58 +148,23 @@ struct DashboardView: View {
                     Deferred { self.recentMatches(matches: Array(self.matches.prefix(3))) }
                 }
                 .padding(.horizontal)
+                .padding(.top, 8)
                 .padding(.bottom, 24)
             }
             .background(Color(.systemGroupedBackground))
             .navigationDestination(for: Match.self) { match in
                 MatchDetailView(match: match)
             }
-            .navigationTitle("Dashboard")
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItemGroup(placement: .topBarLeading) {
-                    Button {
-                        showProfile = true
-                    } label: {
-                        Label {
-                            Text("Profile")
-                        } icon: {
-                            ToolbarAvatarView(name: playerAvatar, color: playerAvatarColor)
-                        }
-                    }
-                    .buttonStyle(PressableStyle())
-                    .sensoryFeedback(.selection, trigger: showProfile)
-                    .accessibilityLabel("Profile")
-                }
-
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button {
-                        showSearch = true
-                    } label: {
-                        Label("Search", systemImage: "magnifyingglass")
-                    }
-                    .buttonStyle(PressableStyle())
-                    .accessibilityLabel("Search everything")
-
-                    // Quick light/dark switch — one tap, no dig through Settings.
-                    Button {
-                        appearanceRaw = (isDark ? AppearancePreference.light : .dark).rawValue
-                    } label: {
-                        Label(isDark ? "Light mode" : "Dark mode",
-                              systemImage: isDark ? "sun.max.fill" : "moon.fill")
-                            .contentTransition(.symbolEffect(.replace))
-                    }
-                    .buttonStyle(PressableStyle())
-                    .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: isDark)
-                    .sensoryFeedback(.selection, trigger: appearanceRaw)
-                    .accessibilityLabel(isDark ? "Switch to light mode" : "Switch to dark mode")
-                }
-            }
+            .onChange(of: deckKey, initial: true) { _, _ in coachDeck = makeCoachDeck() }
+            .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showProfile) {
                 ProfileView()
             }
             .sheet(isPresented: $showSearch) {
                 GlobalSearchView()
+            }
+            .sheet(isPresented: $showTipJar) {
+                TipJarView()
             }
         }
     }
@@ -137,17 +188,22 @@ struct DashboardView: View {
     private func activity(in interval: DateInterval?) -> [DayActivity] {
         if let interval {
             return Stats.dailyActivity(
-                play: playSessions, training: trainingSessions, in: interval, now: now
+                play: playSessions, training: trainingSessions, gym: gymSessions,
+                in: interval, now: now
             )
         }
         return Stats.dailyActivity(
-            play: playSessions, training: trainingSessions, endingOn: now, days: 7
+            play: playSessions, training: trainingSessions, gym: gymSessions,
+            endingOn: now, days: 7
         )
     }
 
     private func periodSessions(in interval: DateInterval?) -> Int {
         guard let interval else { return 0 }
-        return Stats.sessions(play: playSessions, training: trainingSessions, in: interval, now: now)
+        return Stats.sessions(
+            play: playSessions, training: trainingSessions, gym: gymSessions,
+            in: interval, now: now
+        )
     }
 
     private func periodMatches(in interval: DateInterval?) -> [Match] {
@@ -162,11 +218,11 @@ struct DashboardView: View {
 
         return LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
             StatCard(
-                title: "This \(periodWord) on court",
+                title: "Sessions this \(periodWord)",
                 value: "\(sessions)",
                 symbol: "figure.play",
                 tint: SmashColor.winText,
-                caption: "play + training sessions"
+                caption: "play + training + gym sessions"
             )
             StatCard(
                 title: "Matches",
@@ -215,7 +271,10 @@ struct DashboardView: View {
 
     private var goalProgress: (count: Int, target: Int, kind: GoalKind)? {
         guard goalKind != .none, let interval = Stats.interval(for: goalKind, at: now) else { return nil }
-        let count = Stats.sessions(play: playSessions, training: trainingSessions, in: interval, now: now)
+        let count = Stats.sessions(
+            play: playSessions, training: trainingSessions, gym: gymSessions,
+            in: interval, now: now
+        )
         return (count, max(1, goalTarget), goalKind)
     }
 
@@ -267,14 +326,39 @@ struct DashboardView: View {
 
     // MARK: - Coach
 
-    /// Always the last 30 days: a single dashboard week usually has too few
-    /// matches for a pattern to mean anything.
+    /// Career-long score, with a 30-day trend beside it. Keeping the score
+    /// across gaps lets a player show it off; the recent trend still says
+    /// whether their form is moving right now.
     private var formRating: FormRating {
         CoachInsights.rating(matches: matches, now: now)
     }
 
+    private var deckKey: String {
+        let day = Calendar.current.startOfDay(for: now).timeIntervalSince1970
+        let fingerprint = matches.reduce(0) {
+            $0 &+ $1.id.hashValue &+ $1.myGameScores.hashValue &+ $1.opponentGameScores.hashValue
+        }
+        return "\(matches.count)-\(Int(day))-\(fingerprint)"
+    }
+
+    private func makeCoachDeck() -> CoachDeck {
+        let rating = formRating
+        return CoachDeck(
+            rating: rating,
+            insights: CoachInsights.insights(matches: matches, now: now, rating: rating)
+        )
+    }
+
+    private func coachDeckView(_ deck: CoachDeck) -> some View {
+        VStack(spacing: 16) {
+            CoachCornerView(insights: deck.insights)
+            formRatingCard(rating: deck.rating)
+        }
+    }
+
     private func formRatingCard(rating: FormRating) -> some View {
-        let hasData = rating.matchesRated > 0
+        let hasRating = rating.matchesRated > 0
+        let hasRecent = rating.recentMatchesRated > 0
         let rising = rating.trend >= 0
 
         return VStack(alignment: .leading, spacing: 8) {
@@ -283,11 +367,13 @@ struct DashboardView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                // Zero rated matches is not a positive or negative trend.
-                Text(hasData ? "\(rating.trendLabel) · 30 days" : "No recent matches")
+                // A flat window is neither a positive nor a negative trend.
+                Text(hasRecent
+                     ? "\(rating.trendLabel) · 30 days"
+                     : (hasRating ? "No recent matches" : "No matches yet"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(
-                        hasData
+                        hasRecent
                             ? (rising ? SmashColor.winText : SmashColor.lossText)
                             : Color.secondary
                     )
@@ -298,7 +384,7 @@ struct DashboardView: View {
                 Text("\(rating.current)")
                     .font(.system(.title, design: .rounded, weight: .bold))
                     .contentTransition(.numericText())
-                Text(hasData ? rating.matchesRatedLabel : "log matches to get a rating")
+                Text(hasRating ? rating.matchesRatedLabel : "log matches to get a rating")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -312,9 +398,9 @@ struct DashboardView: View {
         .cardStyle()
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
-            hasData
-                ? "Form rating \(rating.current), \(rating.trendLabel) over 30 days"
-                : "Form rating \(rating.current), no recent matches"
+            hasRating
+                ? "Form rating \(rating.current), \(hasRecent ? "\(rating.trendLabel) over 30 days" : "no recent matches")"
+                : "Form rating \(rating.current), not rated yet"
         )
     }
 
@@ -348,6 +434,15 @@ struct DashboardView: View {
                 .accessibilityLabel(Text(day.day, format: .dateTime.weekday(.wide).day().month()))
                 .accessibilityValue("\(day.trainingCount) training session\(day.trainingCount == 1 ? "" : "s")")
                 .accessibilityHidden(day.trainingCount == 0)
+
+                BarMark(
+                    x: .value("Day", "\(index)"),
+                    y: .value("Sessions", day.gymCount)
+                )
+                .foregroundStyle(by: .value("Type", "Gym"))
+                .accessibilityLabel(Text(day.day, format: .dateTime.weekday(.wide).day().month()))
+                .accessibilityValue("\(day.gymCount) gym session\(day.gymCount == 1 ? "" : "s")")
+                .accessibilityHidden(day.gymCount == 0)
             }
             .chartXAxis {
                 AxisMarks { value in
@@ -367,6 +462,7 @@ struct DashboardView: View {
             .chartForegroundStyleScale([
                 "Play": Color.green,
                 "Training": Color.blue,
+                "Gym": SmashColor.gym,
             ])
             .chartLegend(position: .bottom)
             .frame(height: 180)
@@ -391,7 +487,7 @@ struct DashboardView: View {
                         NavigationLink(value: match) {
                             HStack(alignment: .center, spacing: 12) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("Me vs \(match.opponent)")
+                                    Text(match.matchupTitle)
                                         .font(.subheadline.weight(.semibold))
                                     Text(AppFormat.dateTime(match.date))
                                         .font(.caption)
@@ -428,6 +524,7 @@ struct GlobalSearchView: View {
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \PlaySession.date, order: .reverse) private var playSessions: [PlaySession]
     @Query(sort: \TrainingSession.date, order: .reverse) private var trainingSessions: [TrainingSession]
+    @Query(sort: \GymSession.date, order: .reverse) private var gymSessions: [GymSession]
     @Query(sort: \Match.date, order: .reverse) private var matches: [Match]
     @Query(sort: \Tournament.startDate, order: .reverse) private var tournaments: [Tournament]
     @Query(sort: \Player.name) private var players: [Player]
@@ -437,6 +534,7 @@ struct GlobalSearchView: View {
     @State private var editingPlayer: Player?
     @State private var editingPlay: PlaySession?
     @State private var editingTraining: TrainingSession?
+    @State private var editingGym: GymSession?
 
     private var query: String { searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -446,6 +544,7 @@ struct GlobalSearchView: View {
         let filteredMatches = self.filteredMatches
         let filteredPlay = self.filteredPlay
         let filteredTraining = self.filteredTraining
+        let filteredGym = self.filteredGym
         let filteredTournaments = self.filteredTournaments
 
         NavigationStack {
@@ -454,9 +553,9 @@ struct GlobalSearchView: View {
                     EmptyStateView(
                         symbol: "magnifyingglass",
                         title: "Search everything",
-                        message: "Find players, matches, drills, tournaments, and notes."
+                        message: "Find players, matches, drills, exercises, tournaments, and notes."
                     )
-                } else if filteredPlayers.isEmpty && filteredMatches.isEmpty && filteredPlay.isEmpty && filteredTraining.isEmpty && filteredTournaments.isEmpty {
+                } else if filteredPlayers.isEmpty && filteredMatches.isEmpty && filteredPlay.isEmpty && filteredTraining.isEmpty && filteredGym.isEmpty && filteredTournaments.isEmpty {
                     ContentUnavailableView.search(text: query)
                 } else {
                     if !filteredPlayers.isEmpty {
@@ -498,6 +597,16 @@ struct GlobalSearchView: View {
                             }
                         }
                     }
+                    if !filteredGym.isEmpty {
+                        Section("Gym") {
+                            ForEach(filteredGym) { session in
+                                Button { editingGym = session } label: {
+                                    GymSearchRow(session: session)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
                     if !filteredTournaments.isEmpty {
                         Section("Tournaments") {
                             ForEach(filteredTournaments) { tournament in
@@ -511,7 +620,7 @@ struct GlobalSearchView: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Opponents, places, drills, notes…")
+            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Opponents, places, drills, exercises, notes…")
             .navigationTitle("Search")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: Match.self) { match in
@@ -528,6 +637,9 @@ struct GlobalSearchView: View {
             }
             .sheet(item: $editingTraining) { session in
                 TrainingFormView(session: session)
+            }
+            .sheet(item: $editingGym) { session in
+                GymFormView(session: session)
             }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -586,6 +698,16 @@ struct GlobalSearchView: View {
             || session.drillNames.contains(where: { $0.localizedCaseInsensitiveContains(query) })
             || contains(session.notes)
             || contains(session.intensity?.label)
+        }
+    }
+
+    private var filteredGym: [GymSession] {
+        guard !query.isEmpty else { return [] }
+        return gymSessions.filter { session in
+            session.focusAreas.contains(where: { $0.localizedCaseInsensitiveContains(query) })
+            || contains(session.workoutDescription)
+            || session.exerciseNames.contains(where: { $0.localizedCaseInsensitiveContains(query) })
+            || contains(session.notes)
         }
     }
 
@@ -662,6 +784,32 @@ private struct TrainingSearchRow: View {
                     .foregroundStyle(.secondary)
             }
             let detail = (session.drillNames + session.focusAreas)
+                .filter { !$0.isEmpty }
+                .joined(separator: " · ")
+            if !detail.isEmpty {
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+        }
+    }
+}
+
+private struct GymSearchRow: View {
+    let session: GymSession
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Label(AppFormat.duration(minutes: session.durationMinutes), systemImage: "figure.strengthtraining.traditional")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text(AppFormat.dateTime(session.date))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            let detail = (session.exerciseNames + session.focusAreas)
                 .filter { !$0.isEmpty }
                 .joined(separator: " · ")
             if !detail.isEmpty {

@@ -43,8 +43,8 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
-        MARKETING_VERSION: "1.1.0"   # Version shown in the App Store and Profile card
-        CURRENT_PROJECT_VERSION: "4" # Increment for every App Store upload
+        MARKETING_VERSION: "1.2.0"   # Version shown in the App Store and Profile card
+        CURRENT_PROJECT_VERSION: "5" # Increment for every App Store upload
         # NO = no non-exempt encryption. Password-protected backups use Apple's
         # AES-GCM and are treated as mass-market exempt; confirm this answer in
         # App Store Connect at submission time.
@@ -65,6 +65,10 @@ targets:
     platform: iOS
     sources:
       - path: Tests
+      # The same local products the scheme uses, so StoreKit tests exercise
+      # the real purchase flow without App Store Connect.
+      - path: Smash.storekit
+        buildPhase: resources
     dependencies:
       - target: Smash
     settings:
@@ -87,8 +91,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.smashapp.smash.widget
         INFOPLIST_FILE: Widget/Info.plist
-        MARKETING_VERSION: "1.1.0"
-        CURRENT_PROJECT_VERSION: "4"
+        MARKETING_VERSION: "1.2.0"
+        CURRENT_PROJECT_VERSION: "5"
         CODE_SIGN_ENTITLEMENTS: Widget/SmashWidget.entitlements
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: 9W72Z7KZKN
@@ -111,6 +115,9 @@ schemes:
         SmashTests: [test]
     run:
       config: Debug
+      # Local tip products for the simulator; the App Store uses the real
+      # consumables created in App Store Connect.
+      storeKitConfiguration: Smash.storekit
       # Demo content for Xcode testing. Production builds don't get launch
       # arguments, so this never affects the App Store binary.
       commandLineArguments:

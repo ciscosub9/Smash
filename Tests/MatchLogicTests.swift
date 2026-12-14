@@ -484,3 +484,24 @@ struct ScoreSlotsTests {
         expectSafe(slots)
     }
 }
+
+@Suite("Match display")
+struct MatchDisplayTests {
+    @Test("Singles shows just the opponent")
+    func singlesTitle() {
+        let match = Match(opponent: "Alice", discipline: .singles)
+        #expect(match.matchupTitle == "Me vs Alice")
+    }
+
+    @Test("Doubles puts the partner on my side of the net")
+    func doublesTitle() {
+        let match = Match(opponent: "Alice & Carol", partner: "Bob", discipline: .doubles)
+        #expect(match.matchupTitle == "Me & Bob vs Alice & Carol")
+    }
+
+    @Test("Doubles without a partner keeps the singles form")
+    func doublesWithoutPartner() {
+        let match = Match(opponent: "Alice & Carol", discipline: .doubles)
+        #expect(match.matchupTitle == "Me vs Alice & Carol")
+    }
+}

@@ -6,7 +6,7 @@ import SwiftData
 /// keeps a second copy of the scoring rules.
 @MainActor
 enum WidgetSnapshotBuilder {
-    static func make(context: ModelContext, now: Date = .now) -> WidgetSnapshot {
+    static func make(context: ModelContext, now: Date = .now) throws -> WidgetSnapshot {
         let period = DashboardPeriod.current
         let interval = Stats.interval(for: period.goalKind, at: now)
             ?? Stats.weekInterval(at: now)
@@ -15,41 +15,44 @@ enum WidgetSnapshotBuilder {
         let goalKind = PlayerGoal.kind
         let goalInterval = Stats.interval(for: goalKind, at: now) ?? interval
 
-        // Fetch only what the snapshot can use: the current period, the goal
-        // window, the 30-day rating window, plus one day so sessions crossing
-        // midnight into those windows still contribute their minutes.
+        // Fetch only what the snapshot can use: the current period and the
+        // goal window, plus one day so sessions crossing midnight still
+        // contribute their minutes. Matches have no lower bound because the
+        // rating is career-long; future-dated rows are ignored downstream.
         let calendar = Calendar.current
-        let startOfToday = calendar.startOfDay(for: now)
-        let thirtyDaysAgo = calendar.date(byAdding: .day, value: -29, to: startOfToday) ?? startOfToday
         let dayEarlier = { (date: Date) in
             calendar.date(byAdding: .day, value: -1, to: date) ?? date
         }
         let sessionCutoff = dayEarlier(min(interval.start, goalInterval.start))
-        let matchCutoff = min(interval.start, thirtyDaysAgo)
 
-        let play = (try? context.fetch(
+        let play = try context.fetch(
             FetchDescriptor<PlaySession>(
                 predicate: #Predicate { $0.date >= sessionCutoff },
                 sortBy: [SortDescriptor(\.date)]
             )
-        )) ?? []
-        let training = (try? context.fetch(
+        )
+        let training = try context.fetch(
             FetchDescriptor<TrainingSession>(
                 predicate: #Predicate { $0.date >= sessionCutoff },
                 sortBy: [SortDescriptor(\.date)]
             )
-        )) ?? []
-        let matches = (try? context.fetch(
-            FetchDescriptor<Match>(
-                predicate: #Predicate { $0.date >= matchCutoff },
+        )
+        let gym = try context.fetch(
+            FetchDescriptor<GymSession>(
+                predicate: #Predicate { $0.date >= sessionCutoff },
                 sortBy: [SortDescriptor(\.date)]
             )
-        )) ?? []
+        )
+        let matches = try context.fetch(
+            FetchDescriptor<Match>(sortBy: [SortDescriptor(\.date)])
+        )
 
         let periodMatches = Stats.matches(matches, in: interval, now: now)
         let counts = MatchLogic.outcomeCounts(of: periodMatches)
         let rating = CoachInsights.rating(matches: matches, now: now)
-        let goalCount = Stats.sessions(play: play, training: training, in: goalInterval, now: now)
+        let goalCount = Stats.sessions(
+            play: play, training: training, gym: gym, in: goalInterval, now: now
+        )
         let goalTarget = goalKind.clampedTarget(PlayerGoal.target)
 
         let appearanceRaw = UserDefaults.standard.string(forKey: AppearancePreference.storageKey)
@@ -68,7 +71,7 @@ enum WidgetSnapshotBuilder {
             winRate: WidgetSnapshot.decidedWinRate(wins: counts.wins, losses: counts.losses),
             matchesPlayed: periodMatches.count,
             courtMinutes: Stats.totalMinutes(
-                play: play, training: training, in: interval, now: now
+                play: play, training: training, gym: gym, in: interval, now: now
             ),
             ratedMatches: rating.matchesRated,
             goalLabel: goalKind == .none ? "Goal off" : "\(goalKind.label) goal",

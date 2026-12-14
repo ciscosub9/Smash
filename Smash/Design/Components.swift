@@ -1,5 +1,18 @@
 import SwiftUI
 
+// MARK: - Session colours
+
+extension Discipline {
+    /// The same colour the session log uses, so saved cards match the picker.
+    var tint: Color {
+        switch self {
+        case .singles: .blue
+        case .doubles: .purple
+        case .mixedDoubles: .pink
+        }
+    }
+}
+
 // MARK: - Formatting helpers
 
 enum AppFormat {
@@ -640,14 +653,8 @@ struct MatchRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Me vs \(match.opponent)")
+                Text(match.matchupTitle)
                     .font(.headline)
-                if match.usesPartner && !match.partner.isEmpty {
-                    Text("with \(match.partner)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
                 Spacer(minLength: 8)
                 OutcomeBadge(outcome: MatchLogic.outcome(match))
             }

@@ -8,6 +8,7 @@ private let testSchema = Schema([
     Player.self,
     PlaySession.self,
     TrainingSession.self,
+    GymSession.self,
     Match.self,
     Tournament.self,
     WalletEntry.self,
@@ -40,6 +41,7 @@ struct BackupTests {
         let sourceMatches = try source.mainContext.fetch(FetchDescriptor<Match>())
         let sourcePlay = try source.mainContext.fetch(FetchDescriptor<PlaySession>())
         let sourceTraining = try source.mainContext.fetch(FetchDescriptor<TrainingSession>())
+        let sourceGym = try source.mainContext.fetch(FetchDescriptor<GymSession>())
         let sourceTournaments = try source.mainContext.fetch(FetchDescriptor<Tournament>())
         source.mainContext.insert(WalletEntry(date: .now, amountMinor: 4_550, category: ExpenseCategory.coaching.rawValue, notes: "Weekly lesson"))
         source.mainContext.insert(WalletEntry(date: .now, amountMinor: 25_000, kind: .income, category: IncomeCategory.tournamentPrize.rawValue, notes: "Club Open win"))
@@ -53,6 +55,7 @@ struct BackupTests {
         #expect(summary.matches == sourceMatches.count)
         #expect(summary.playSessions == sourcePlay.count)
         #expect(summary.trainingSessions == sourceTraining.count)
+        #expect(summary.gymSessions == sourceGym.count)
         #expect(summary.tournaments == sourceTournaments.count)
         #expect(summary.walletEntries == sourceEntries.count)
 
@@ -73,6 +76,13 @@ struct BackupTests {
         #expect(importedIncome?.category == IncomeCategory.tournamentPrize.rawValue)
         #expect(importedIncome?.amountMinor == 25_000)
 
+        let importedTournaments = try destination.mainContext.fetch(FetchDescriptor<Tournament>())
+        #expect(importedTournaments.first { $0.name == "City Ladder League" }?.discipline == .doubles)
+        #expect(importedTournaments.first { $0.name == "City Ladder League" }?.ageGroup == .u17)
+        #expect(importedTournaments.first { $0.name == "City Ladder League" }?.tier == .district)
+        #expect(importedTournaments.first { $0.name == "Club Open 2026" }?.tier == .national)
+        #expect(importedTournaments.first { $0.name == "Friday Round Robin" }?.placement == .semiFinal)
+
         // Tournament ↔ match link survives the trip.
         let clubOpenMatch = importedMatches.first {
             $0.tournament?.name == "Club Open 2026" && $0.opponent == "Ravi"
@@ -87,6 +97,38 @@ struct BackupTests {
         #expect(multiShuttle?.drillNames == ["Multi-shuttle", "Net kills"])
         #expect(multiShuttle?.drillSets == [6, 4])
         #expect(multiShuttle?.drillEntries.map(\.intensity) == [.hard, .moderate])
+
+        let importedGym = try destination.mainContext.fetch(FetchDescriptor<GymSession>())
+        #expect(importedGym.count == sourceGym.count)
+        let benchDay = importedGym.first { $0.exerciseNames.contains("Bench press") }
+        #expect(benchDay != nil)
+        #expect(benchDay?.exerciseSets.count == benchDay?.exerciseNames.count)
+        #expect(benchDay?.exerciseReps.count == benchDay?.exerciseNames.count)
+        #expect(benchDay?.exerciseWeights.count == benchDay?.exerciseNames.count)
+    }
+
+    @Test("Gym exercises are bounded and parallel arrays padded on import")
+    func sanitizesGymSession() throws {
+        let session = GymSession(
+            date: .now,
+            durationMinutes: 45,
+            focusAreas: (0..<60).map { "Focus \($0)" },
+            exerciseNames: ["Bench press", "Back squat", "Leg press"],
+            exerciseSets: [3],
+            exerciseReps: [8, 12],
+            exerciseWeights: [0, -10, 5_000]
+        )
+        var bundle = BackupBundle()
+        bundle.gymSessions = [GymSessionSnapshot(session)]
+
+        let validated = try Backup.prepare(try Backup.encode(bundle))
+        let gym = try #require(validated.gymSessions.first)
+
+        #expect(gym.exerciseNames == ["Bench press", "Back squat", "Leg press"])
+        #expect(gym.exerciseSets == [3, 3, 3])
+        #expect(gym.exerciseReps == [8, 12, 10])
+        #expect(gym.exerciseWeights == [0, 0, 1_000])
+        #expect(gym.focusAreas.count == 50)
     }
 
     // MARK: Encryption
@@ -745,6 +787,9 @@ struct StorageSwitchingTests {
         let backup = try Backup.prepare(data)
 
         _ = try Backup.apply(backup, into: context)
+        // Persist between imports: this is the "already on disk" state a
+        // relaunch sees, not just uncommitted objects in one context.
+        try context.save()
         _ = try Backup.apply(backup, into: context)
 
         #expect(try context.fetchCount(FetchDescriptor<Tournament>()) == 1)
@@ -1061,5 +1106,47 @@ struct WalletBackupTests {
         ])
         let validated = try Backup.prepare(data)
         #expect(validated.walletEntries[0].amountMinor == 1_234)
+    }
+}
+
+@Suite("Legacy store migration")
+@MainActor
+struct LegacyStoreMigrationTests {
+    @Test("Copies the store and both sidecars")
+    func copiesAllFiles() throws {
+        let files = FileManager.default
+        let dir = files.temporaryDirectory.appendingPathComponent("SmashMigration-\(UUID())")
+        try files.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: dir) }
+        let legacy = dir.appendingPathComponent("default.store")
+        let target = dir.appendingPathComponent("Smash-local.store")
+        for suffix in ["", "-wal", "-shm"] {
+            try Data("data\(suffix)".utf8).write(to: URL(fileURLWithPath: legacy.path + suffix))
+        }
+
+        SmashStore.copyLegacyStore(from: legacy, to: target, using: files)
+
+        for suffix in ["", "-wal", "-shm"] {
+            #expect(files.fileExists(atPath: target.path + suffix))
+        }
+    }
+
+    @Test("A failed sidecar copy leaves no partial store")
+    func cleansUpPartialCopy() throws {
+        let files = FileManager.default
+        let dir = files.temporaryDirectory.appendingPathComponent("SmashMigration-\(UUID())")
+        try files.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: dir) }
+        let legacy = dir.appendingPathComponent("default.store")
+        let target = dir.appendingPathComponent("Smash-local.store")
+        for suffix in ["", "-wal", "-shm"] {
+            try Data("data\(suffix)".utf8).write(to: URL(fileURLWithPath: legacy.path + suffix))
+        }
+        try Data("old".utf8).write(to: URL(fileURLWithPath: target.path + "-wal"))
+
+        SmashStore.copyLegacyStore(from: legacy, to: target, using: files)
+
+        #expect(files.fileExists(atPath: target.path) == false)
+        #expect(try Data(contentsOf: URL(fileURLWithPath: target.path + "-wal")) == Data("old".utf8))
     }
 }

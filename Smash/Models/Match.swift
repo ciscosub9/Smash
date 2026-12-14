@@ -67,6 +67,13 @@ final class Match {
     /// Partners only exist in doubles and mixed doubles.
     var usesPartner: Bool { discipline != .singles }
 
+    /// "Me vs Alice" for singles, "Me & Bob vs Alice & Carol" for doubles.
+    var matchupTitle: String {
+        usesPartner && !partner.isEmpty
+            ? "Me & \(partner) vs \(opponent)"
+            : "Me vs \(opponent)"
+    }
+
     /// How many games were played. Best of three always has three slots;
     /// continuous games can run as long as the session did.
     var gameCount: Int {

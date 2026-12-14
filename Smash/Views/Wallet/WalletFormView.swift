@@ -21,6 +21,8 @@ struct WalletFormView: View {
     @State private var confirmDelete = false
     @State private var didPopulate = false
     @FocusState private var noteFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .largeTitle) private var amountSize: CGFloat = 54
 
     private let editing: WalletEntry?
     private let onSaved: ((Date) -> Void)?
@@ -65,7 +67,7 @@ struct WalletFormView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: noteFocused)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: noteFocused)
         .sheet(isPresented: $showCategoryPicker) {
             WalletCategoryPicker(
                 kind: kind,
@@ -146,7 +148,7 @@ struct WalletFormView: View {
             ForEach(MoneyKind.allCases) { option in
                 Button {
                     guard kind != option else { return }
-                    withAnimation(.snappy(duration: 0.2)) {
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
                         kind = option
                         category = ""
                     }
@@ -184,12 +186,12 @@ struct WalletFormView: View {
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 if !calculator.isError {
                     Text(WalletEntry.currencySymbol)
-                        .font(.system(size: 54, weight: .medium, design: .rounded))
+                        .font(.system(size: amountSize, weight: .medium, design: .rounded))
                         .foregroundStyle(.secondary)
                 }
 
                 Text(calculator.screenText)
-                    .font(.system(size: 54, weight: .semibold, design: .rounded))
+                    .font(.system(size: amountSize, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(calculator.isZero ? .secondary : .primary)
                     .contentTransition(.numericText())
@@ -199,7 +201,7 @@ struct WalletFormView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
-        .animation(.snappy(duration: 0.2), value: calculator)
+        .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: calculator)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(amountAccessibilityLabel))
     }

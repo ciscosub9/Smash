@@ -81,6 +81,7 @@ struct WalletCategoryPicker: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showNewCategory = false
     @State private var newCategoryName = ""
+    @ScaledMetric(relativeTo: .title) private var emojiSize: CGFloat = 30
 
     private let columns = Array(
         repeating: GridItem(.flexible(), spacing: 12),
@@ -200,7 +201,7 @@ struct WalletCategoryPicker: View {
         Button(action: action) {
             VStack(spacing: 7) {
                 Text(emoji)
-                    .font(.system(size: 30))
+                    .font(.system(size: emojiSize))
                 Text(name)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)

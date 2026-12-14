@@ -23,7 +23,7 @@ nonisolated enum Discipline: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .singles: "figure.stand"
+        case .singles: "person"
         case .doubles: "person.2"
         case .mixedDoubles: "person.2.wave.2"
         }
@@ -204,11 +204,14 @@ nonisolated enum TournamentType: String, CaseIterable, Identifiable {
 nonisolated enum Placement: String, CaseIterable, Identifiable {
     case champion
     case runnerUp
-    case third
     case semiFinal
     case quarterFinal
     case groupStage
     case participated
+
+    /// Old records used a separate third-place option. In badminton both
+    /// semi-final losers are third, so that value now reads as semi-final.
+    static let legacyThirdRaw = "third"
 
     var id: String { rawValue }
 
@@ -216,7 +219,6 @@ nonisolated enum Placement: String, CaseIterable, Identifiable {
         switch self {
         case .champion: "Champion"
         case .runnerUp: "Runner-up"
-        case .third: "Third place"
         case .semiFinal: "Semi-final"
         case .quarterFinal: "Quarter-final"
         case .groupStage: "Group stage"
@@ -224,6 +226,125 @@ nonisolated enum Placement: String, CaseIterable, Identifiable {
         }
     }
 
+}
+
+/// Competition level, from club events up to BWF-sanctioned ones.
+nonisolated enum TournamentTier: String, CaseIterable, Identifiable {
+    case corporate
+    case club
+    case district
+    case state
+    case zonal
+    case national
+    case bwfGrade = "bwfGrade"
+    case international
+    case other
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .corporate: "Corporate"
+        case .club: "Club"
+        case .district: "District"
+        case .state: "State"
+        case .zonal: "Zonal"
+        case .national: "National"
+        case .bwfGrade: "BWF Grade"
+        case .international: "International"
+        case .other: "Other"
+        }
+    }
+}
+
+/// Time range shown on the Tournaments screen. It is local to that screen —
+/// unrelated to the Dashboard or Wallet period preferences.
+nonisolated enum TournamentPeriod: String, CaseIterable, Identifiable {
+    case all
+    case week
+    case month
+    case year
+    case custom
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .all: "All time"
+        case .week: "This week"
+        case .month: "This month"
+        case .year: "This year"
+        case .custom: "Custom"
+        }
+    }
+
+    func interval(
+        now: Date = .now,
+        calendar: Calendar = .current,
+        customStart: Date,
+        customEnd: Date
+    ) -> DateInterval? {
+        switch self {
+        case .all:
+            return nil
+        case .week:
+            // Monday-to-Sunday, matching the Dashboard's week.
+            var mondayFirst = calendar
+            mondayFirst.firstWeekday = 2
+            return mondayFirst.dateInterval(of: .weekOfYear, for: now)
+        case .month:
+            return calendar.dateInterval(of: .month, for: now)
+        case .year:
+            return calendar.dateInterval(of: .year, for: now)
+        case .custom:
+            let from = calendar.startOfDay(for: min(customStart, customEnd))
+            let toDay = calendar.startOfDay(for: max(customStart, customEnd))
+            let to = calendar.dateInterval(of: .day, for: toDay)?.end ?? toDay
+            return DateInterval(start: from, end: to)
+        }
+    }
+}
+
+/// Age divisions used by badminton events. Juniors run to U19 (the BWF World
+/// Junior limit); seniors start at 35+ in five-year steps through 80+ (BWF
+/// World Senior Championships). "Open" is the ordinary adult category.
+nonisolated enum AgeGroup: String, CaseIterable, Identifiable {
+    case open
+    case u9, u11, u13, u15, u17, u19
+    case senior35 = "35plus"
+    case senior40 = "40plus"
+    case senior45 = "45plus"
+    case senior50 = "50plus"
+    case senior55 = "55plus"
+    case senior60 = "60plus"
+    case senior65 = "65plus"
+    case senior70 = "70plus"
+    case senior75 = "75plus"
+    case senior80 = "80plus"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .open: "Open"
+        case .u9: "U9"
+        case .u11: "U11"
+        case .u13: "U13"
+        case .u15: "U15"
+        case .u17: "U17"
+        case .u19: "U19"
+        case .senior35: "35+"
+        case .senior40: "40+"
+        case .senior45: "45+"
+        case .senior50: "50+"
+        case .senior55: "55+"
+        case .senior60: "60+"
+        case .senior65: "65+"
+        case .senior70: "70+"
+        case .senior75: "75+"
+        case .senior80: "80+"
+        }
+    }
 }
 
 /// One drill in the training library. Names are the stored value; free text is
@@ -366,6 +487,119 @@ nonisolated enum BadmintonDrillLibrary {
     /// Names only, for the training form's quick-pick menu.
     static var presets: [String] { drills.map(\.name) }
 
+}
+
+// MARK: - Gym
+
+/// One exercise in the gym library. Names are the stored value; free text is
+/// still allowed on the form, so the library is a shortcut, not a cage.
+struct GymExercise: Identifiable, Hashable {
+    let name: String
+    let category: String
+
+    var id: String { name }
+}
+
+/// A broad, searchable library of common gym movements. Used by the gym form's
+/// inline exercise menu.
+nonisolated enum GymExerciseLibrary {
+    static let categories = [
+        "Chest", "Back", "Shoulders", "Arms", "Legs", "Glutes", "Core", "Cardio", "Mobility",
+    ]
+
+    static let exercises: [GymExercise] = [
+        // Chest
+        GymExercise(name: "Bench press", category: "Chest"),
+        GymExercise(name: "Incline dumbbell press", category: "Chest"),
+        GymExercise(name: "Dumbbell fly", category: "Chest"),
+        GymExercise(name: "Cable crossover", category: "Chest"),
+        GymExercise(name: "Push-up", category: "Chest"),
+        // Back
+        GymExercise(name: "Deadlift", category: "Back"),
+        GymExercise(name: "Pull-up", category: "Back"),
+        GymExercise(name: "Lat pulldown", category: "Back"),
+        GymExercise(name: "Barbell row", category: "Back"),
+        GymExercise(name: "Seated cable row", category: "Back"),
+        GymExercise(name: "Face pull", category: "Back"),
+        // Shoulders
+        GymExercise(name: "Overhead press", category: "Shoulders"),
+        GymExercise(name: "Lateral raise", category: "Shoulders"),
+        GymExercise(name: "Front raise", category: "Shoulders"),
+        GymExercise(name: "Rear delt fly", category: "Shoulders"),
+        // Arms
+        GymExercise(name: "Bicep curl", category: "Arms"),
+        GymExercise(name: "Hammer curl", category: "Arms"),
+        GymExercise(name: "Tricep pushdown", category: "Arms"),
+        GymExercise(name: "Overhead tricep extension", category: "Arms"),
+        GymExercise(name: "Dips", category: "Arms"),
+        // Legs
+        GymExercise(name: "Back squat", category: "Legs"),
+        GymExercise(name: "Front squat", category: "Legs"),
+        GymExercise(name: "Leg press", category: "Legs"),
+        GymExercise(name: "Romanian deadlift", category: "Legs"),
+        GymExercise(name: "Walking lunge", category: "Legs"),
+        GymExercise(name: "Leg extension", category: "Legs"),
+        GymExercise(name: "Leg curl", category: "Legs"),
+        GymExercise(name: "Calf raise", category: "Legs"),
+        // Glutes
+        GymExercise(name: "Hip thrust", category: "Glutes"),
+        GymExercise(name: "Glute bridge", category: "Glutes"),
+        GymExercise(name: "Bulgarian split squat", category: "Glutes"),
+        GymExercise(name: "Cable kickback", category: "Glutes"),
+        // Core
+        GymExercise(name: "Plank", category: "Core"),
+        GymExercise(name: "Crunch", category: "Core"),
+        GymExercise(name: "Hanging leg raise", category: "Core"),
+        GymExercise(name: "Russian twist", category: "Core"),
+        GymExercise(name: "Cable woodchop", category: "Core"),
+        GymExercise(name: "Ab wheel", category: "Core"),
+        // Cardio
+        GymExercise(name: "Treadmill", category: "Cardio"),
+        GymExercise(name: "Rowing machine", category: "Cardio"),
+        GymExercise(name: "Stationary bike", category: "Cardio"),
+        GymExercise(name: "Jump rope", category: "Cardio"),
+        GymExercise(name: "Stair climber", category: "Cardio"),
+        // Mobility
+        GymExercise(name: "Stretching", category: "Mobility"),
+        GymExercise(name: "Foam rolling", category: "Mobility"),
+        GymExercise(name: "Yoga flow", category: "Mobility"),
+        GymExercise(name: "Hip mobility", category: "Mobility"),
+        GymExercise(name: "Shoulder dislocates", category: "Mobility"),
+    ]
+
+    /// Names only, for the gym form's quick-pick menu.
+    static var presets: [String] { exercises.map(\.name) }
+}
+
+/// Common focus areas offered as quick chips on the gym form.
+nonisolated enum GymFocus: String, CaseIterable, Identifiable {
+    case fullBody
+    case upperBody
+    case lowerBody
+    case push
+    case pull
+    case legs
+    case core
+    case cardio
+    case mobility
+    case conditioning
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .fullBody: "Full body"
+        case .upperBody: "Upper body"
+        case .lowerBody: "Lower body"
+        case .push: "Push"
+        case .pull: "Pull"
+        case .legs: "Legs"
+        case .core: "Core"
+        case .cardio: "Cardio"
+        case .mobility: "Mobility"
+        case .conditioning: "Conditioning"
+        }
+    }
 }
 
 // MARK: - Training

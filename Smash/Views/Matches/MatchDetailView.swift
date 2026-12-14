@@ -71,8 +71,11 @@ struct MatchDetailView: View {
                 }
             }
         }
-        .navigationTitle("Me vs \(match.opponent)")
+        .navigationTitle(match.matchupTitle)
         .navigationBarTitleDisplayMode(.inline)
+        // The Dashboard hides its own bar for the custom header; a pushed
+        // match still needs its title, back button and menu.
+        .toolbar(.visible, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {

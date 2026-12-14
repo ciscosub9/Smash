@@ -59,6 +59,10 @@ nonisolated struct FormRating: Equatable {
     let trend: Int
     let peak: Int
     let matchesRated: Int
+    /// Matches inside the current trend window. The score itself is career-long,
+    /// so `matchesRated` counts every rated match while this counts the recent
+    /// sample behind `trend`.
+    let recentMatchesRated: Int
     let history: [RatingPoint]
 
     var trendLabel: String {
@@ -89,26 +93,42 @@ nonisolated enum CoachInsights {
         "professional": 1800,
     ]
 
+    /// Career-long Elo-style score. Every past match is replayed from 1400,
+    /// oldest first, so the number a player shows off never expires. The trend
+    /// is measured from the score at the start of the recent window, keeping
+    /// "last 30 days" meaningful without discarding older results.
     static func rating(
         matches: [Match],
         now: Date = .now,
         calendar: Calendar = .current,
         windowDays: Int = 30
     ) -> FormRating {
-        // The rating is a form rating: only matches inside the window count,
-        // and the ordering is total so same-date results can't flip the number.
-        let ordered = windowedMatches(matches, now: now, calendar: calendar, days: windowDays)
+        // Ordering is total so same-date results can't flip the number.
+        let ordered = ratedMatches(matches, from: .distantPast, to: now)
+        let trendStart = windowStart(now: now, calendar: calendar, days: windowDays)
 
         var me = baseline
         var opponentRatings: [String: Double] = [:]
         var history: [RatingPoint] = []
+        var ratingAtTrendStart: Double?
+        var recentMatches = 0
 
         for match in ordered {
+            if ratingAtTrendStart == nil && match.date >= trendStart {
+                ratingAtTrendStart = me
+            }
+            if match.date >= trendStart {
+                recentMatches += 1
+            }
+
             let key = normalizedName(match.opponent)
             let levelKey = normalizedSkillRaw(match.opponentLevelRaw)
             let theirs = opponentRatings[key]
                 ?? tierRating[levelKey] ?? baseline
-            let expected = 1.0 / (1.0 + pow(10, (theirs - me) / 400.0))
+            // 10^((theirs - me)/400) without the slower two-part pow; this
+            // rating runs on every Dashboard/Profile/widget build.
+            let expected = 1.0 / (1.0 + exp2((theirs - me) * (log2(10.0) / 400.0)))
+
             let actual: Double
             switch MatchLogic.outcome(match) {
             case .win: actual = 1
@@ -127,7 +147,8 @@ nonisolated enum CoachInsights {
         }
 
         let current = Int(me.rounded())
-        let starting = history.first?.ratingBefore ?? current
+        // With no matches inside the window the score didn't move in that time.
+        let starting = Int((ratingAtTrendStart ?? me).rounded())
 
         return FormRating(
             current: current,
@@ -135,6 +156,7 @@ nonisolated enum CoachInsights {
             trend: current - starting,
             peak: history.map(\.rating).max() ?? current,
             matchesRated: history.count,
+            recentMatchesRated: recentMatches,
             history: history
         )
     }
@@ -469,24 +491,24 @@ nonisolated enum CoachInsights {
         let insightConfidence: CoachConfidence
         if rating.matchesRated == 0 {
             title = "No recent form data"
-            observation = "No matches in the last \(days) days — log one to start a form rating."
-            action = "Play or record a match this week to build a form read."
+            observation = "No matches in the last \(days) days — log one to update your rating."
+            action = "Play or record a match this week to move your rating."
             insightConfidence = .early
         } else if climbing {
             title = "Form is climbing"
             observation = "Your form rating is up \(abs(rating.trend)) points over the last \(days) days — now \(rating.current)."
             action = "Keep the current mix of play and training; you're beating what your results predict."
-            insightConfidence = confidence(for: rating.matchesRated)
+            insightConfidence = confidence(for: rating.recentMatchesRated)
         } else if slipping {
             title = "Form is dipping"
             observation = "Your form rating is down \(abs(rating.trend)) points over the last \(days) days — now \(rating.current)."
             action = "Focus on one repeatable strength in your next two matches rather than changing everything."
-            insightConfidence = confidence(for: rating.matchesRated)
+            insightConfidence = confidence(for: rating.recentMatchesRated)
         } else {
             title = "Form is holding steady"
             observation = "Your form rating is \(rating.current), essentially flat over the last \(days) days."
             action = "To move it, aim for one result against a higher-tier opponent this week."
-            insightConfidence = confidence(for: rating.matchesRated)
+            insightConfidence = confidence(for: rating.recentMatchesRated)
         }
 
         return CoachInsight(
@@ -519,7 +541,21 @@ nonisolated enum CoachInsights {
         calendar: Calendar,
         days: Int
     ) -> [Match] {
-        let start = windowStart(now: now, calendar: calendar, days: days)
+        ratedMatches(
+            matches,
+            from: windowStart(now: now, calendar: calendar, days: days),
+            to: now
+        )
+    }
+
+    /// Keeps rated matches in `start...now` and orders them deterministically,
+    /// so replaying the same records always produces the same rating. Passing
+    /// `.distantPast` as the start means the whole career.
+    private static func ratedMatches(
+        _ matches: [Match],
+        from start: Date,
+        to now: Date
+    ) -> [Match] {
         // Compute the sort keys once. A comparator that normalized names and
         // scores on every comparison does n log n string work per insight.
         return matches

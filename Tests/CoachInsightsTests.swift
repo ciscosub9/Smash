@@ -79,16 +79,60 @@ struct CoachInsightsTests {
         #expect(rating.current < 1400)
     }
 
-    @Test("Thirty-day trend ignores older results")
-    func trendUsesWindow() {
+    @Test("The lifetime score keeps older results while the trend uses the window")
+    func lifetimeScoreWithWindowedTrend() {
         let now = Date.now
         let oldLoss = match(-45, opponent: "Old", level: .beginner, format: .singleGame, mine: [10], theirs: [21], now: now)
         let recentWin = match(-2, opponent: "New", level: .advanced, now: now)
 
         let rating = CoachInsights.rating(matches: [oldLoss, recentWin], now: now, calendar: calendar)
 
-        #expect(rating.matchesRated == 1)
+        #expect(rating.matchesRated == 2)
+        #expect(rating.recentMatchesRated == 1)
         #expect(rating.trend > 0)
+    }
+
+    @Test("A lifetime score survives a 30-day gap and the trend goes flat")
+    func lifetimeScoreSurvivesEmptyWindow() {
+        let now = Date.now
+        let oldWin = match(-60, opponent: "Ace", level: .advanced, now: now)
+
+        let rating = CoachInsights.rating(matches: [oldWin], now: now, calendar: calendar)
+
+        #expect(rating.matchesRated == 1)
+        #expect(rating.recentMatchesRated == 0)
+        #expect(rating.current > 1400)
+        #expect(rating.trend == 0)
+        #expect(rating.starting == rating.current)
+    }
+
+    @Test("Advancing the clock past the window keeps the lifetime score")
+    func clockPastWindowKeepsScore() {
+        let now = Date.now
+        let recentWin = match(-1, opponent: "Ace", level: .advanced, now: now)
+        let before = CoachInsights.rating(matches: [recentWin], now: now, calendar: calendar)
+        let later = calendar.date(byAdding: .day, value: 31, to: now)!
+        let after = CoachInsights.rating(matches: [recentWin], now: later, calendar: calendar)
+
+        #expect(before.trend > 0)
+        #expect(after.trend == 0)
+        #expect(after.current == before.current)
+        #expect(after.matchesRated == 1)
+        #expect(after.recentMatchesRated == 0)
+    }
+
+    @Test("The next match after a gap continues from the lifetime score, not 1400")
+    func nextMatchContinuesLifetimeScore() {
+        let now = Date.now
+        let oldWin = match(-60, opponent: "Ace", level: .advanced, now: now)
+        let recentWin = match(-1, opponent: "Novice", level: .beginner, now: now)
+
+        let beforeGap = CoachInsights.rating(matches: [oldWin], now: now, calendar: calendar)
+        let afterGap = CoachInsights.rating(matches: [oldWin, recentWin], now: now, calendar: calendar)
+
+        #expect(afterGap.starting == beforeGap.current)
+        #expect(afterGap.current > beforeGap.current)
+        #expect(afterGap.trend > 0)
     }
 
     @Test("A big straight-games vs decider gap produces the clutch insight")
@@ -235,7 +279,8 @@ struct CoachInsightsTests {
             match(at: justAfterNow, opponent: "TooNew"),
         ]
         let rating = CoachInsights.rating(matches: matches, now: now, calendar: calendar)
-        #expect(rating.matchesRated == 1)
+        #expect(rating.matchesRated == 2)
+        #expect(rating.recentMatchesRated == 1)
 
         let onBoundary = (0..<3).map { match(at: start, opponent: "B\($0)") }
         #expect(CoachInsights.insights(matches: onBoundary, now: now, calendar: calendar).isEmpty == false)
@@ -388,6 +433,7 @@ struct CoachInsightsTests {
         let now = Date.now
         let emptyRating = CoachInsights.rating(matches: [], now: now, calendar: calendar)
         #expect(emptyRating.matchesRated == 0)
+        #expect(emptyRating.recentMatchesRated == 0)
         #expect(emptyRating.history.isEmpty)
         #expect(emptyRating.trend == 0)
         #expect(CoachInsights.insights(matches: [], now: now, calendar: calendar).isEmpty)

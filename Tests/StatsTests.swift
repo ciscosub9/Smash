@@ -211,7 +211,7 @@ struct GoalProgressTests {
         calendar.date(byAdding: .day, value: offset, to: reference)!
     }
 
-    @Test("Sessions counts play and training inside the interval only")
+    @Test("Sessions counts play, training and gym inside the interval only")
     func countsInsideInterval() {
         let calendar = Calendar.current
         let now = Date()
@@ -219,16 +219,36 @@ struct GoalProgressTests {
 
         let playInWeek = PlaySession(date: calendar.date(byAdding: .hour, value: 1, to: week.start)!)
         let trainingInWeek = TrainingSession(date: now, durationMinutes: 45)
+        let gymInWeek = GymSession(date: now, durationMinutes: 50)
         let playBeforeWeek = PlaySession(date: calendar.date(byAdding: .day, value: -3, to: week.start)!)
         let playAfterWeek = PlaySession(date: calendar.date(byAdding: .day, value: 2, to: week.end)!)
 
         let count = Stats.sessions(
             play: [playInWeek, playBeforeWeek, playAfterWeek],
             training: [trainingInWeek],
+            gym: [gymInWeek],
             in: week
         )
 
-        #expect(count == 2)
+        #expect(count == 3)
+    }
+
+    @Test("Gym sessions contribute minutes and activity counts")
+    func gymSessionsCount() {
+        let calendar = Calendar.current
+        let now = Date()
+        let week = calendar.dateInterval(of: .weekOfYear, for: now)!
+        let gym = GymSession(date: now, durationMinutes: 50)
+
+        #expect(Stats.sessions(play: [], training: [], gym: [gym], in: week) == 1)
+        #expect(Stats.totalMinutes(play: [], training: [], gym: [gym], in: week, calendar: calendar) == 50)
+
+        let activity = Stats.dailyActivity(
+            play: [], training: [], gym: [gym], endingOn: now, days: 1, calendar: calendar
+        )
+        #expect(activity.first?.gymMinutes == 50)
+        #expect(activity.first?.gymCount == 1)
+        #expect(activity.first?.totalSessions == 1)
     }
 
     @Test("Monthly goal counts across the whole calendar month")
@@ -448,5 +468,167 @@ struct DashboardPeriodTests {
 
     private func day(_ offset: Int) -> Date {
         calendar.date(byAdding: .day, value: offset, to: now)!
+    }
+}
+
+@Suite("Gym session model")
+struct GymSessionTests {
+    @Test("Weight text accepts a dot or comma and ignores blanks and zero")
+    func weightParsing() {
+        #expect(GymExerciseEntry.weightValue(from: "40") == 40)
+        #expect(GymExerciseEntry.weightValue(from: "42,5") == 42.5)
+        #expect(GymExerciseEntry.weightValue(from: " 60.25 ") == 60.25)
+        #expect(GymExerciseEntry.weightValue(from: "") == nil)
+        #expect(GymExerciseEntry.weightValue(from: "0") == nil)
+        #expect(GymExerciseEntry.weightValue(from: "-10") == nil)
+        #expect(GymExerciseEntry.weightValue(from: "heavy") == nil)
+    }
+
+    @Test("Stored weight text round-trips without a grouping separator")
+    func weightTextRoundTrip() {
+        for value in [2.5, 42.5, 60, 140, 1_000] as [Double] {
+            let text = GymExerciseEntry.weightText(from: value)
+            #expect(GymExerciseEntry.weightValue(from: text) == value)
+            #expect(!text.contains(","))
+        }
+    }
+
+    @Test("Exercise entries pad short parallel arrays instead of reading past the end")
+    func entriesPadParallelArrays() {
+        let session = GymSession(
+            exerciseNames: ["Bench press", "Back squat"],
+            exerciseSets: [4],
+            exerciseReps: [8],
+            exerciseWeights: [60]
+        )
+        let entries = session.exerciseEntries
+        #expect(entries.count == 2)
+        #expect(entries[0].sets == 4)
+        #expect(entries[0].reps == 8)
+        #expect(entries[0].weight == 60)
+        #expect(entries[1].sets == 3)
+        #expect(entries[1].reps == 10)
+        #expect(entries[1].weight == nil)
+        #expect(session.totalSets == 4)
+    }
+}
+
+@Suite("Tournament summary")
+struct TournamentSummaryTests {
+    @Test("No tournaments means no totals")
+    func empty() {
+        let summary = TournamentSummary(tournaments: [])
+        #expect(summary.played == 0)
+        #expect(summary.championships == 0)
+    }
+
+    @Test("Championships count only first-place finishes")
+    func championships() {
+        let tournaments = [
+            Tournament(name: "A", placement: .champion),
+            Tournament(name: "B", placement: .runnerUp),
+            Tournament(name: "C", placement: .semiFinal),
+            Tournament(name: "D", placement: .quarterFinal),
+        ]
+        let summary = TournamentSummary(tournaments: tournaments)
+        #expect(summary.played == 4)
+        #expect(summary.championships == 1)
+    }
+}
+
+@Suite("Tournament metadata")
+struct TournamentMetadataTests {
+    @Test("Age group raw values round-trip and span juniors, open and seniors")
+    func ageGroups() {
+        let groups = AgeGroup.allCases
+        for group in groups {
+            #expect(AgeGroup(rawValue: group.rawValue) == group)
+        }
+        #expect(AgeGroup.open.label == "Open")
+        #expect(AgeGroup.u19.label == "U19")
+        #expect(AgeGroup.senior80.label == "80+")
+    }
+
+    @Test("A legacy third-place record reads as a semi-final")
+    func legacyThirdPlacement() {
+        let tournament = Tournament()
+        tournament.placementRaw = Placement.legacyThirdRaw
+        #expect(tournament.placement == .semiFinal)
+        #expect(Placement.allCases.map(\.rawValue).contains(Placement.legacyThirdRaw) == false)
+    }
+}
+
+@Suite("Tournament time ranges")
+struct TournamentPeriodTests {
+    private var calendar: Calendar {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        return cal
+    }
+
+    @Test("All time has no bound while week, month and year use calendar edges")
+    func calendarRanges() {
+        let cal = calendar
+        let now = cal.date(from: DateComponents(year: 2026, month: 6, day: 15, hour: 12))!
+        #expect(TournamentPeriod.all.interval(now: now, calendar: cal, customStart: now, customEnd: now) == nil)
+        let week = TournamentPeriod.week.interval(now: now, calendar: cal, customStart: now, customEnd: now)
+        #expect(week?.start == cal.date(from: DateComponents(year: 2026, month: 6, day: 15)))
+        #expect(week?.end == cal.date(from: DateComponents(year: 2026, month: 6, day: 22)))
+        let month = TournamentPeriod.month.interval(now: now, calendar: cal, customStart: now, customEnd: now)
+        #expect(month?.start == cal.date(from: DateComponents(year: 2026, month: 6, day: 1)))
+        #expect(month?.end == cal.date(from: DateComponents(year: 2026, month: 7, day: 1)))
+        let year = TournamentPeriod.year.interval(now: now, calendar: cal, customStart: now, customEnd: now)
+        #expect(year?.start == cal.date(from: DateComponents(year: 2026, month: 1, day: 1)))
+        #expect(year?.end == cal.date(from: DateComponents(year: 2027, month: 1, day: 1)))
+    }
+
+    @Test("Custom range includes the whole first and last day in either order")
+    func customRange() {
+        let cal = calendar
+        let from = cal.date(from: DateComponents(year: 2026, month: 6, day: 10, hour: 9))!
+        let to = cal.date(from: DateComponents(year: 2026, month: 6, day: 20, hour: 18))!
+        let interval = TournamentPeriod.custom.interval(now: from, calendar: cal, customStart: to, customEnd: from)
+        #expect(interval?.start == cal.date(from: DateComponents(year: 2026, month: 6, day: 10)))
+        #expect(interval?.end == cal.date(from: DateComponents(year: 2026, month: 6, day: 21)))
+        #expect(interval?.contains(cal.date(from: DateComponents(year: 2026, month: 6, day: 10, hour: 23))!) == true)
+        #expect(interval?.contains(cal.date(from: DateComponents(year: 2026, month: 6, day: 21, hour: 1))!) == false)
+    }
+
+    @Test("Tier raw values round-trip")
+    func tiers() {
+        for tier in TournamentTier.allCases {
+            #expect(TournamentTier(rawValue: tier.rawValue) == tier)
+        }
+        #expect(TournamentTier.bwfGrade.label == "BWF Grade")
+    }
+}
+
+@Suite("Tournament range checks")
+struct TournamentRangeTests {
+    private var calendar: Calendar {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        return cal
+    }
+
+    @Test("A multi-day tournament overlaps a range it ends inside")
+    func overlappingTournament() {
+        let cal = calendar
+        let sunday = cal.date(from: DateComponents(year: 2026, month: 6, day: 14, hour: 23))!
+        let monday = cal.date(from: DateComponents(year: 2026, month: 6, day: 15, hour: 2))!
+        let tuesday = cal.date(from: DateComponents(year: 2026, month: 6, day: 16, hour: 12))!
+        let week = TournamentPeriod.week.interval(now: tuesday, calendar: cal, customStart: tuesday, customEnd: tuesday)!
+        let event = Tournament(name: "Club Open", startDate: sunday, endDate: monday)
+        #expect(event.overlaps(week))
+    }
+
+    @Test("A period end is not included in the range")
+    func halfOpenBoundary() {
+        let cal = calendar
+        let start = cal.date(from: DateComponents(year: 2026, month: 6, day: 1))!
+        let end = cal.date(from: DateComponents(year: 2026, month: 7, day: 1))!
+        let interval = DateInterval(start: start, end: end)
+        #expect(Stats.contains(start, in: interval))
+        #expect(Stats.contains(end, in: interval) == false)
     }
 }

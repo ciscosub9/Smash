@@ -373,7 +373,7 @@ nonisolated enum GoalKind: String, CaseIterable, Identifiable {
 }
 
 /// The user's activity goal — "play 5 times a week" style targets.
-/// Counts play + training sessions; matches are games *within* sessions.
+/// Counts play + training + gym sessions; matches are games *within* sessions.
 nonisolated enum PlayerGoal {
     static let kindKey = "SmashGoalKind"
     static let targetKey = "SmashGoalTarget"

@@ -167,6 +167,7 @@ private struct SplashScene: View {
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .foregroundStyle(.white)
+                .accessibilityHidden(true)
                 .frame(width: SplashView.shuttleSize, height: SplashView.shuttleSize)
                 .scaleEffect(CGFloat(pose.scale))
                 .rotationEffect(.degrees(pose.rotation))

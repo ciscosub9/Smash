@@ -31,7 +31,7 @@ Smash keeps your badminton records on your device. Log court time (with the scor
 
 ## Features
 
-- Sessions. One tab for everything you log. Tap the plus button, pick Singles, Doubles or Training, and the form opens straight away. The list below keeps play sessions, scored matches and training together in date order.
+- Sessions. One tab for everything you log. Tap the plus button, pick Singles, Doubles, Training or Gym, and the form opens straight away. The list below keeps play sessions, scored matches, training and gym sessions together in date order.
 
 - Players. Keep a list of the people you play with. Pick one when you log a session or match and the name and level carry over. Partners come from the same list.
 
@@ -39,11 +39,13 @@ Smash keeps your badminton records on your device. Log court time (with the scor
 
 - Training. Add as many drills as you worked on, each with its own sets and difficulty, plus focus areas and notes on what to repeat next time. Pick a drill from the inline menu or type your own — there's no separate library to browse.
 
-- Tournaments. Round robin, knockout, league or ladder. Link matches to an event, track your placement and keep notes on what worked.
+- Gym. Log strength and conditioning sessions alongside court time. Add each exercise with its own sets, reps and weight, pick focus areas like push, pull or legs, and keep notes on what to load next time. Pick from the exercise menu or type your own.
+
+- Tournaments. Round robin, knockout, league or ladder, with singles/doubles/mixed doubles, age group and tier. All-time, week, month, year and custom-range summaries. Link matches to an event, track your placement and keep notes on what worked.
 
 - Dashboard. Sessions this week, matches, win rate and loss rate in four cards, followed by form rating, goal progress and an activity chart. The chart counts sessions — its caption reads "in number of sessions". Light and dark are a tap away at the top.
 
-- Form rating. An Elo-style score built from your last 30 days. Everyone starts at 1400; wins lift it, losses pull it down, and beating a stronger player moves it more. It appears on the Dashboard and Profile.
+- Form rating. An Elo-style score that keeps every rated match, so your score stays with you. Everyone starts at 1400; wins lift it, losses pull it down, and beating a stronger player moves it more. The Dashboard and Profile also show how it changed over the last 30 days.
 
 - Coach's Corner. Short reads from your recent matches — form, opponents, partnerships and game patterns — with the matches behind each one and a practical next step.
 
@@ -55,7 +57,7 @@ Smash keeps your badminton records on your device. Log court time (with the scor
 
 - Profile. Your avatar (a black badge with an icon you can tint), name and skill level, plus Settings, the policies, Support Smash and the version number.
 
-- Goals. Set a weekly or monthly target, like five sessions a week. The Dashboard counts play and training sessions toward it and lets you know when you hit it.
+- Goals. Set a weekly or monthly target, like five sessions a week. The Dashboard counts play, training and gym sessions toward it and lets you know when you hit it.
 
 - Home Screen widgets. A medium stats widget puts your form rating across the top, with court time, matches and win rate below. The win rate card also shows the loss rate. A small goal widget shows progress toward your goal. Both follow the appearance you chose in Settings.
 
@@ -104,7 +106,7 @@ If the capability isn't there, the app just stays on local storage.
 
 ```
 Smash/
-├── Models/       SwiftData models: PlaySession, TrainingSession, Match, Tournament, Player, WalletEntry
+├── Models/       SwiftData models: PlaySession, TrainingSession, GymSession, Match, Tournament, Player, WalletEntry
 ├── Services/     SmashStore (container + sync), Backup, Stats (pure aggregation logic)
 ├── Views/        Dashboard, Sessions, Players, Wallet, Tournaments, Profile, Settings
 ├── Design/       Shared components: press styles, stat cards, empty states

@@ -8,6 +8,12 @@ final class Tournament {
     var id: UUID = UUID()
     var name: String = ""
     var typeRaw: String = TournamentType.roundRobin.rawValue
+    /// Singles, doubles or mixed doubles — the game played at the event.
+    var disciplineRaw: String = Discipline.singles.rawValue
+    /// Junior (U9–U19), Open or senior (35+–80+) division.
+    var ageGroupRaw: String = AgeGroup.open.rawValue
+    /// Competition level: club, district, national, BWF Grade and so on.
+    var tierRaw: String = TournamentTier.club.rawValue
     var startDate: Date = Date()
     var endDate: Date? = nil
     var placementRaw: String? = nil
@@ -15,7 +21,7 @@ final class Tournament {
     var strategyNotes: String? = nil
 
     /// Optional relationship is a CloudKit requirement (all relationships
-    /// must be optional). Use `matchList` for a non-optional view.
+    /// must be optional).
     @Relationship(deleteRule: .nullify)
     var matches: [Match]? = []
 
@@ -25,10 +31,16 @@ final class Tournament {
         startDate: Date = Date(),
         endDate: Date? = nil,
         placement: Placement? = nil,
-        strategyNotes: String? = nil
+        strategyNotes: String? = nil,
+        discipline: Discipline = .singles,
+        ageGroup: AgeGroup = .open,
+        tier: TournamentTier = .club
     ) {
         self.name = name
         self.typeRaw = type.rawValue
+        self.disciplineRaw = discipline.rawValue
+        self.ageGroupRaw = ageGroup.rawValue
+        self.tierRaw = tier.rawValue
         self.startDate = startDate
         self.endDate = endDate
         self.placementRaw = placement?.rawValue
@@ -40,25 +52,46 @@ final class Tournament {
         set { typeRaw = newValue.rawValue }
     }
 
+    var discipline: Discipline {
+        get { Discipline(rawValue: disciplineRaw) ?? .singles }
+        set { disciplineRaw = newValue.rawValue }
+    }
+
+    var ageGroup: AgeGroup {
+        get { AgeGroup(rawValue: ageGroupRaw) ?? .open }
+        set { ageGroupRaw = newValue.rawValue }
+    }
+
+    var tier: TournamentTier {
+        get { TournamentTier(rawValue: tierRaw) ?? .club }
+        set { tierRaw = newValue.rawValue }
+    }
+
     var placement: Placement? {
-        get { placementRaw.flatMap(Placement.init(rawValue:)) }
+        get {
+            guard let placementRaw else { return nil }
+            if placementRaw == Placement.legacyThirdRaw { return .semiFinal }
+            return Placement(rawValue: placementRaw)
+        }
         set { placementRaw = newValue?.rawValue }
     }
 }
 
-// MARK: - Derived stats
-
 extension Tournament {
-    /// Non-optional view of the relationship.
-    var matchList: [Match] { matches ?? [] }
+    /// A multi-day event belongs to a range when any part of it falls inside.
+    func overlaps(_ interval: DateInterval) -> Bool {
+        let end = endDate ?? startDate
+        return startDate < interval.end && end >= interval.start
+    }
+}
 
-    var wins: Int { matchList.filter { MatchLogic.outcome($0) == .win }.count }
-    var losses: Int { matchList.filter { MatchLogic.outcome($0) == .loss }.count }
-    var draws: Int { matchList.filter { MatchLogic.outcome($0) == .draw }.count }
-    var winRate: Double { MatchLogic.winRate(of: matchList) }
+/// Career totals across every saved tournament, used by the list's summary card.
+struct TournamentSummary {
+    let played: Int
+    let championships: Int
 
-    /// "3 – 1" style record, ignoring draws.
-    var recordDescription: String {
-        "\(wins) – \(losses)"
+    init(tournaments: [Tournament]) {
+        played = tournaments.count
+        championships = tournaments.count { $0.placement == .champion }
     }
 }

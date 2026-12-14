@@ -1,0 +1,68 @@
+{
+  "identifier" : "A1B2C3D4",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "0.99",
+      "familyShareable" : false,
+      "internalID" : "900001",
+      "localizations" : [
+        {
+          "description" : "A small one-time tip that supports Smash development.",
+          "displayName" : "Small coffee",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.smashapp.smash.tip.small",
+      "referenceName" : "Small coffee",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "2.99",
+      "familyShareable" : false,
+      "internalID" : "900002",
+      "localizations" : [
+        {
+          "description" : "A generous one-time tip that supports Smash development.",
+          "displayName" : "Nice coffee",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.smashapp.smash.tip.medium",
+      "referenceName" : "Nice coffee",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "4.99",
+      "familyShareable" : false,
+      "internalID" : "900003",
+      "localizations" : [
+        {
+          "description" : "A very generous one-time tip that supports Smash development.",
+          "displayName" : "Round of coffees",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.smashapp.smash.tip.large",
+      "referenceName" : "Round of coffees",
+      "type" : "Consumable"
+    }
+  ],
+  "settings" : {
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_US",
+    "_storefront" : "USA",
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

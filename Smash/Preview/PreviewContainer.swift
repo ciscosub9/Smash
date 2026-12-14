@@ -47,7 +47,10 @@ enum SampleData {
             startDate: at(dayOffset: -27, hour: 9),
             endDate: at(dayOffset: -26, hour: 17),
             placement: .semiFinal,
-            strategyNotes: "Push the pace early — opponents tire in game two. Keep the serve low; Ravi loves flat kills."
+            strategyNotes: "Push the pace early — opponents tire in game two. Keep the serve low; Ravi loves flat kills.",
+            discipline: .singles,
+            ageGroup: .open,
+            tier: .national
         )
         let ladder = Tournament(
             name: "City Ladder League",
@@ -55,14 +58,20 @@ enum SampleData {
             startDate: at(dayOffset: -20, hour: 18),
             endDate: at(dayOffset: -5, hour: 21),
             placement: .runnerUp,
-            strategyNotes: "Play percentage shots on tired legs. Use the backhand clear to reset rallies."
+            strategyNotes: "Play percentage shots on tired legs. Use the backhand clear to reset rallies.",
+            discipline: .doubles,
+            ageGroup: .u17,
+            tier: .district
         )
         let roundRobin = Tournament(
             name: "Friday Round Robin",
             type: .roundRobin,
             startDate: at(dayOffset: -12, hour: 19),
-            placement: .third,
-            strategyNotes: "Stay aggressive at the net. Mixed doubles — hold the front court."
+            placement: .semiFinal,
+            strategyNotes: "Stay aggressive at the net. Mixed doubles — hold the front court.",
+            discipline: .mixedDoubles,
+            ageGroup: .senior35,
+            tier: .corporate
         )
         [clubOpen, ladder, roundRobin].forEach { context.insert($0) }
 
@@ -205,6 +214,47 @@ enum SampleData {
                 notes: item.9
             ))
         }
+
+        // MARK: - Gym sessions (strength and conditioning alongside court time)
+        let gymData: [(Int, Int, Int, Int, [String], String, [String], [Int], [Int], [Double], String?)] = [
+            (2,  7,  0, 50, [GymFocus.upperBody.label, GymFocus.push.label],
+             "Bench press, overhead press and triceps.", ["Bench press", "Overhead press", "Tricep pushdown"],
+             [4, 3, 3], [8, 10, 12], [60, 35, 25], "Bench felt strong — add 2.5 kg next week."),
+            (5,  18, 30, 65, [GymFocus.lowerBody.label, GymFocus.legs.label],
+             "Squats, Romanian deadlifts and calves.", ["Back squat", "Romanian deadlift", "Calf raise"],
+             [5, 4, 4], [5, 8, 15], [100, 80, 40], nil),
+            (8,  7,  15, 45, [GymFocus.pull.label, GymFocus.upperBody.label],
+             "Pull-ups, rows and face pulls.", ["Pull-up", "Barbell row", "Face pull"],
+             [4, 4, 3], [6, 8, 15], [0, 60, 20], "Pull-ups are getting smoother."),
+            (12, 18,  0, 55, [GymFocus.fullBody.label, GymFocus.conditioning.label],
+             "Full-body circuit with a short rowing finish.", ["Deadlift", "Walking lunge", "Rowing machine"],
+             [3, 3, 1], [5, 10, 1], [110, 20, 0], nil),
+            (15, 7,  30, 40, [GymFocus.core.label, GymFocus.mobility.label],
+             "Core work and hip mobility.", ["Plank", "Hanging leg raise", "Hip mobility"],
+             [3, 3, 4], [1, 10, 1], [0, 0, 0], "Good recovery session."),
+            (19, 18, 30, 60, [GymFocus.upperBody.label, GymFocus.pull.label],
+             "Lat pulldowns, seated rows and curls.", ["Lat pulldown", "Seated cable row", "Bicep curl"],
+             [4, 4, 3], [10, 10, 12], [55, 50, 15], nil),
+            (23, 7,  0, 50, [GymFocus.legs.label, GymFocus.lowerBody.label],
+             "Leg press, leg curls and split squats.", ["Leg press", "Leg curl", "Bulgarian split squat"],
+             [4, 4, 3], [10, 12, 8], [140, 45, 20], nil),
+            (27, 18,  0, 45, [GymFocus.cardio.label, GymFocus.conditioning.label],
+             "Intervals on the bike and jump rope.", ["Stationary bike", "Jump rope"],
+             [1, 5], [1, 30], [0, 0], "Kept the heart rate steady through the intervals."),
+        ]
+        for item in gymData {
+            context.insert(GymSession(
+                date: at(dayOffset: -item.0, hour: item.1, minute: item.2),
+                durationMinutes: item.3,
+                focusAreas: item.4,
+                workoutDescription: item.5,
+                exerciseNames: item.6,
+                exerciseSets: item.7,
+                exerciseReps: item.8,
+                exerciseWeights: item.9,
+                notes: item.10
+            ))
+        }
     }
 }
 
@@ -215,6 +265,7 @@ enum PreviewContainer {
             Player.self,
             PlaySession.self,
             TrainingSession.self,
+            GymSession.self,
             Match.self,
             Tournament.self,
         ])

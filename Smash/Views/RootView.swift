@@ -29,6 +29,8 @@ struct RootView: View {
     /// Day-granular clock: views read it so cards refresh at midnight even
     /// when the week or month itself hasn't rolled over.
     @State private var clock = CalendarClock()
+    /// Coalesces bursts of CloudKit notifications into one widget snapshot.
+    @State private var widgetRefreshTask: Task<Void, Never>?
 
     enum Tab: String, CaseIterable {
         case dashboard, players, sessions, wallet, tournaments
@@ -51,6 +53,7 @@ struct RootView: View {
             tabContent(.tournaments) { TournamentListView() }
             tabContent(.wallet) { WalletView() }
         }
+        .tabViewStyle(.sidebarAdaptable)
         .onChange(of: selection) { _, tab in visitedTabs.insert(tab) }
         .sheet(isPresented: $showOnboarding) {
             OnboardingView()
@@ -87,14 +90,19 @@ struct RootView: View {
         }
         .onReceive(NotificationCenter.default.publisher(
             for: Notification.Name("NSPersistentStoreRemoteChangeNotification")
-        )) { _ in refreshWidget() }
+        )) { _ in scheduleWidgetRefresh() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active || phase == .background { refreshWidget() }
+            if phase == .active || phase == .background { scheduleWidgetRefresh() }
+            // A launch-time network error leaves iCloud mode intact; retry when
+            // the app becomes active again so the warning clears.
+            if phase == .active, store.iCloudUnavailable {
+                Task { await store.verifyCloudAvailability() }
+            }
         }
-        .onChange(of: appearanceRaw) { _, _ in refreshWidget() }
-        .onChange(of: dashboardPeriodRaw) { _, _ in refreshWidget() }
-        .onChange(of: goalKindRaw) { _, _ in refreshWidget() }
-        .onChange(of: goalTarget) { _, _ in refreshWidget() }
+        .onChange(of: appearanceRaw) { _, _ in scheduleWidgetRefresh() }
+        .onChange(of: dashboardPeriodRaw) { _, _ in scheduleWidgetRefresh() }
+        .onChange(of: goalKindRaw) { _, _ in scheduleWidgetRefresh() }
+        .onChange(of: goalTarget) { _, _ in scheduleWidgetRefresh() }
     }
 
     @ViewBuilder
@@ -127,7 +135,19 @@ struct RootView: View {
         }
     }
 
+    private func scheduleWidgetRefresh() {
+        widgetRefreshTask?.cancel()
+        widgetRefreshTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            widgetRefreshTask = nil
+            refreshWidget()
+        }
+    }
+
     private func refreshWidget() {
+        widgetRefreshTask?.cancel()
+        widgetRefreshTask = nil
         guard !store.cloudSyncPending else { return }
         WidgetSnapshotRefresher.refresh(context: context)
     }

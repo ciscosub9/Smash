@@ -45,6 +45,7 @@ final class SmashStore {
     private static let schema = Schema([
         PlaySession.self,
         TrainingSession.self,
+        GymSession.self,
         Match.self,
         Tournament.self,
         Player.self,
@@ -72,6 +73,7 @@ final class SmashStore {
         self.iCloudUnavailable = cloudFailed || usingCloudCache
         self.storeError = result.errorMessage
         self.cloudSyncPending = actualMode == .iCloud
+        WidgetSnapshotRefresher.isSyncing = self.cloudSyncPending
 
         // If iCloud was requested but unavailable, report the store actually
         // in use. Otherwise the next switch would copy local data into local.
@@ -157,7 +159,16 @@ final class SmashStore {
             case .claimed:
                 claimedMarker = true
             case .exists:
-                cloudHasData = true
+                // A marker can exist before the winning device has written any
+                // records. Only skip this device's copy when records are there.
+                do {
+                    cloudHasData = try await Self.cloudHasRecords()
+                } catch {
+                    iCloudUnavailable = true
+                    storeError = "iCloud couldn't be reached right now. Your data stayed on \(syncMode.label)."
+                    lastStorageMessage = storeError
+                    return nil
+                }
             case .failed:
                 iCloudUnavailable = true
                 storeError = "iCloud couldn't be set up right now. Your data stayed on \(syncMode.label)."
@@ -239,8 +250,10 @@ final class SmashStore {
         PlayerProfile.setStorageMode(mode, refreshFromCloud: refreshProfile)
         if mode == .iCloud {
             cloudSyncPending = true
+            WidgetSnapshotRefresher.isSyncing = true
         } else {
             cloudSyncPending = false
+            WidgetSnapshotRefresher.isSyncing = false
             WidgetSnapshotRefresher.refresh(context: container.mainContext)
         }
     }
@@ -256,8 +269,16 @@ final class SmashStore {
             if cloudSyncPending { await settleCloudSyncForWidget() }
             return
         }
-        // Keep the cached iCloud file visible with sync off; the separate
-        // on-device store is empty and would wipe the screen on a network error.
+        // A network error is not a missing account. Keep the iCloud container
+        // so edits keep syncing when the network returns.
+        guard Self.shouldFallbackFromCloud(status: status, accountAvailable: Self.cloudAccountAvailable) else {
+            iCloudUnavailable = true
+            storeError = message
+            lastStorageMessage = message
+            return
+        }
+        // Keep the cached iCloud file visible with sync off when the account
+        // itself is gone; the on-device store is empty.
         let result = Self.localFallback(from: .iCloud, message: message)
         container = result.container
         syncMode = .local
@@ -268,6 +289,7 @@ final class SmashStore {
         UserDefaults.standard.set(true, forKey: Self.cloudCacheFallbackKey)
         PlayerProfile.setStorageMode(.local)
         cloudSyncPending = false
+        WidgetSnapshotRefresher.isSyncing = false
         WidgetSnapshotRefresher.refresh(context: container.mainContext)
     }
 
@@ -277,6 +299,7 @@ final class SmashStore {
     private func settleCloudSyncForWidget() async {
         guard syncMode == .iCloud else { return }
         cloudSyncPending = true
+        WidgetSnapshotRefresher.isSyncing = true
         await withTaskGroup(of: Void.self) { group in
             group.addTask {
                 for await _ in NotificationCenter.default.notifications(
@@ -291,6 +314,7 @@ final class SmashStore {
         }
         guard syncMode == .iCloud else { return }
         cloudSyncPending = false
+        WidgetSnapshotRefresher.isSyncing = false
         WidgetSnapshotRefresher.refresh(context: container.mainContext)
     }
 
@@ -328,14 +352,28 @@ final class SmashStore {
         let files = FileManager.default
         let support = storeURL(for: .local).deletingLastPathComponent()
         try? files.createDirectory(at: support, withIntermediateDirectories: true)
-        let legacy = support.appendingPathComponent("default.store")
-        guard files.fileExists(atPath: legacy.path) else { return }
-        let target = storeURL(for: currentMode())
-        guard !files.fileExists(atPath: target.path) else { return }
-        for source in storeFiles(at: legacy) {
-            let suffix = String(source.path.dropFirst(legacy.path.count))
-            let destination = URL(fileURLWithPath: target.path + suffix)
-            try? files.copyItem(at: source, to: destination)
+        copyLegacyStore(
+            from: support.appendingPathComponent("default.store"),
+            to: storeURL(for: currentMode()),
+            using: files
+        )
+    }
+
+    /// Copies the whole legacy store, including its sidecars. A failed copy
+    /// removes every file it created so no half-written store can be opened.
+    static func copyLegacyStore(from legacy: URL, to target: URL, using files: FileManager = .default) {
+        guard files.fileExists(atPath: legacy.path),
+              !files.fileExists(atPath: target.path) else { return }
+        var created: [URL] = []
+        do {
+            for source in storeFiles(at: legacy) {
+                let suffix = String(source.path.dropFirst(legacy.path.count))
+                let destination = URL(fileURLWithPath: target.path + suffix)
+                try files.copyItem(at: source, to: destination)
+                created.append(destination)
+            }
+        } catch {
+            for url in created { try? files.removeItem(at: url) }
         }
     }
 
@@ -365,6 +403,19 @@ final class SmashStore {
 
     /// Test seam. Production always checks the real account and marker.
     nonisolated(unsafe) static var iCloudDataStatusOverride: CloudDataStatus?
+    /// Test seam. Production reads the real iCloud token.
+    nonisolated(unsafe) static var cloudAccountOverride: Bool?
+
+    private static var cloudAccountAvailable: Bool {
+        cloudAccountOverride ?? (FileManager.default.ubiquityIdentityToken != nil)
+    }
+
+    /// Only a missing account justifies leaving the iCloud container. A
+    /// network error must not silently switch the user to unsynced storage.
+    static func shouldFallbackFromCloud(status: CloudDataStatus, accountAvailable: Bool) -> Bool {
+        if case .unavailable = status { return !accountAvailable }
+        return false
+    }
 
     private static let cloudContainer = CKContainer(identifier: "iCloud.com.smashapp.smash")
     private nonisolated static let cloudMarkerID = CKRecord.ID(recordName: "SmashStoreInitialized")
@@ -396,35 +447,44 @@ final class SmashStore {
     }
 
     private static let cloudRecordTypes = [
-        "PlaySession", "TrainingSession", "Match", "Tournament", "Player", "WalletEntry",
+        "PlaySession", "TrainingSession", "GymSession", "Match", "Tournament", "Player", "WalletEntry",
     ]
 
     static func cloudHasRecords() async throws -> Bool {
-        for recordType in cloudRecordTypes {
-            let query = CKQuery(recordType: recordType, predicate: NSPredicate(value: true))
-            do {
-                let found = try await withCheckedThrowingContinuation { continuation in
-                    cloudContainer.privateCloudDatabase.fetch(
-                        withQuery: query,
-                        inZoneWith: nil,
-                        desiredKeys: nil,
-                        resultsLimit: 1
-                    ) { result in
-                        switch result {
-                        case .success(let output):
-                            continuation.resume(returning: !output.matchResults.isEmpty)
-                        case .failure(let error):
-                            continuation.resume(throwing: error)
-                        }
+        try await withThrowingTaskGroup(of: Bool.self) { group in
+            for recordType in cloudRecordTypes {
+                group.addTask { try await hasCloudRecord(ofType: recordType) }
+            }
+            for try await found in group where found {
+                group.cancelAll()
+                return true
+            }
+            return false
+        }
+    }
+
+    private static func hasCloudRecord(ofType recordType: String) async throws -> Bool {
+        let query = CKQuery(recordType: recordType, predicate: NSPredicate(value: true))
+        do {
+            return try await withCheckedThrowingContinuation { continuation in
+                cloudContainer.privateCloudDatabase.fetch(
+                    withQuery: query,
+                    inZoneWith: nil,
+                    desiredKeys: nil,
+                    resultsLimit: 1
+                ) { result in
+                    switch result {
+                    case .success(let output):
+                        continuation.resume(returning: !output.matchResults.isEmpty)
+                    case .failure(let error):
+                        continuation.resume(throwing: error)
                     }
                 }
-                if found { return true }
-            } catch let error as CKError where error.code == .unknownItem {
-                // That record type hasn't been created in this account yet.
-                continue
             }
+        } catch let error as CKError where error.code == .unknownItem {
+            // That record type hasn't been created in this account yet.
+            return false
         }
-        return false
     }
 
     private static func fetchCloudMarker() async throws -> CKRecord? {
@@ -451,7 +511,7 @@ final class SmashStore {
         }
     }
 
-    private enum CloudClaim {
+    private enum CloudClaim: Equatable {
         case claimed
         case exists
         case failed
@@ -474,7 +534,12 @@ final class SmashStore {
             }
             cloudContainer.privateCloudDatabase.add(operation)
         }
-        return outcome
+        guard outcome == .failed else { return outcome }
+        // Two devices can pass the "no marker" check together. The loser's
+        // write fails, and a transient error can look like a failure too, so
+        // confirm: if the marker now exists, another device claimed it.
+        if (try? await fetchCloudMarker()) != nil { return .exists }
+        return .failed
     }
 
     private static func claimResult(for error: Error) -> CloudClaim {
@@ -517,6 +582,7 @@ final class SmashStore {
     static func hasRecords(in context: ModelContext) throws -> Bool {
         if try context.fetchCount(FetchDescriptor<PlaySession>()) > 0 { return true }
         if try context.fetchCount(FetchDescriptor<TrainingSession>()) > 0 { return true }
+        if try context.fetchCount(FetchDescriptor<GymSession>()) > 0 { return true }
         if try context.fetchCount(FetchDescriptor<Match>()) > 0 { return true }
         if try context.fetchCount(FetchDescriptor<Tournament>()) > 0 { return true }
         if try context.fetchCount(FetchDescriptor<Player>()) > 0 { return true }
@@ -564,7 +630,7 @@ final class SmashStore {
             if case .unavailable = iCloudDataStatusOverride {
                 return localFallback(from: .iCloud, message: unavailableMessage)
             }
-            guard FileManager.default.ubiquityIdentityToken != nil else {
+            guard Self.cloudAccountAvailable else {
                 return localFallback(from: .iCloud, message: unavailableMessage)
             }
             do {

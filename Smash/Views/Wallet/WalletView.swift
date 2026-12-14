@@ -6,6 +6,8 @@ import SwiftData
 struct WalletView: View {
     @Environment(\.modelContext) private var context
     @Environment(CalendarClock.self) private var clock
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .title) private var emptyIconSize: CGFloat = 42
     @Query(sort: \WalletEntry.date, order: .reverse) private var walletEntries: [WalletEntry]
 
     @State private var showAdd = ProcessInfo.processInfo.arguments.contains("-addWalletEntry")
@@ -60,6 +62,7 @@ struct WalletView: View {
                 }
             }
             .navigationTitle("Wallet")
+            .navigationBarTitleDisplayMode(.inline)
             .overlay(alignment: .bottomTrailing) {
                 Button { showAdd = true } label: {
                     AddButtonLabel()
@@ -173,7 +176,7 @@ struct WalletView: View {
         HStack(spacing: 4) {
             ForEach(Period.allCases) { option in
                 Button {
-                    withAnimation(.snappy(duration: 0.2)) {
+                    withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
                         period = option
                     }
                 } label: {
@@ -240,7 +243,7 @@ struct WalletView: View {
     private var emptyState: some View {
         VStack(spacing: 16) {
             Image(systemName: "dollarsign.circle")
-                .font(.system(size: 42))
+                .font(.system(size: emptyIconSize))
                 .foregroundStyle(.secondary)
             Text("No entries yet")
                 .font(.headline)
@@ -258,11 +261,12 @@ struct WalletView: View {
 
 private struct WalletRow: View {
     let entry: WalletEntry
+    @ScaledMetric(relativeTo: .title) private var emojiSize: CGFloat = 20
 
     var body: some View {
         HStack(spacing: 12) {
             Text(MoneyCategoryStyle.emoji(for: entry.category, kind: entry.kind))
-                .font(.system(size: 20))
+                .font(.system(size: emojiSize))
                 .frame(width: 38, height: 38)
                 .background(
                     MoneyCategoryStyle.tint(for: entry.category, kind: entry.kind).opacity(0.18),

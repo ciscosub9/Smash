@@ -7,6 +7,11 @@ import StoreKit
 struct ProfileView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.requestReview) private var requestReview
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var showTipJar = false
+    /// Only commit the name when editing ends, so iCloud isn't written per key.
+    @State private var nameDraft = ""
+    @FocusState private var nameFocused: Bool
     @AppStorage(PlayerProfile.nameKey) private var playerName = ""
     @AppStorage(PlayerProfile.skillKey) private var playerSkillRaw = ""
     @AppStorage(PlayerProfile.avatarKey) private var playerAvatar = PlayerProfile.defaultAvatar
@@ -26,13 +31,23 @@ struct ProfileView: View {
                 } header: {
                     Text("Form rating")
                 } footer: {
-                    Text("Wins push it up, losses pull it down. Set an opponent level when you log a match. Everyone starts at 1400.")
+                    Text("Every rated match counts — your score stays with you. Set an opponent level when you log a match. Everyone starts at 1400.")
                 }
 
                 Section {
                     avatarPicker
-                    TextField("Your Name", text: $playerName)
+                    TextField("Your Name", text: $nameDraft)
                         .textInputAutocapitalization(.words)
+                        .focused($nameFocused)
+                        .submitLabel(.done)
+                        .onSubmit { nameFocused = false }
+                        .onChange(of: nameFocused) { _, focused in
+                            if !focused { playerName = nameDraft }
+                        }
+                        .onChange(of: playerName) { _, new in
+                            if !nameFocused { nameDraft = new }
+                        }
+                        .onAppear { nameDraft = playerName }
                     Picker("Skill level", selection: $playerSkillRaw) {
                         Text("Not set").tag("")
                         ForEach(SkillLevel.allCases) { level in
@@ -43,7 +58,7 @@ struct ProfileView: View {
                     // dividers between cadence, target and note stay hidden.
                     VStack(spacing: 10) {
                         GoalControls(kindRaw: $goalKindRaw, target: $goalTarget)
-                        Text("Your goal counts court time and training sessions.")
+                        Text("Your goal counts play, training and gym sessions.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -83,10 +98,20 @@ struct ProfileView: View {
                     } label: {
                         Label("Write an app review", systemImage: "star.bubble")
                     }
+                    Button {
+                        showTipJar = true
+                    } label: {
+                        Label {
+                            Text("Support Smash")
+                        } icon: {
+                            Image(systemName: "cup.and.heat.waves.fill")
+                                .foregroundStyle(TipStyle.coffee(isDark: colorScheme == .dark))
+                        }
+                    }
                 } header: {
                     Text("Support Smash")
                 } footer: {
-                    Text("Smash is free and open-source. A review keeps it going — no ads, ever.")
+                    Text("Smash is free and open-source and always will be. A review or a coffee through the App Store keeps it going — no ads, ever.")
                 }
 
                 Section {
@@ -101,11 +126,20 @@ struct ProfileView: View {
                     Button("Done") { dismiss() }
                 }
             }
+            .sheet(isPresented: $showTipJar) {
+                TipJarView()
+            }
         }
     }
 
     private var formRating: FormRating {
         CoachInsights.rating(matches: matches)
+    }
+
+    private func scoreSubtitle(_ rating: FormRating) -> String {
+        guard rating.matchesRated > 0 else { return "Not rated yet" }
+        guard rating.recentMatchesRated > 0 else { return "No matches in the last 30 days" }
+        return "\(rating.trendLabel) over the last 30 days"
     }
 
     private func scoreHighlight(_ rating: FormRating) -> some View {
@@ -116,11 +150,9 @@ struct ProfileView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Form rating")
                     .font(.subheadline.weight(.medium))
-                Text(rating.matchesRated == 0
-                     ? "Not rated yet"
-                     : "\(rating.trendLabel) over the last 30 days")
+                Text(scoreSubtitle(rating))
                     .font(.caption)
-                    .foregroundStyle(rating.matchesRated == 0
+                    .foregroundStyle(rating.matchesRated == 0 || rating.recentMatchesRated == 0
                         ? Color.secondary
                         : (rating.trend >= 0 ? SmashColor.winText : SmashColor.lossText))
             }

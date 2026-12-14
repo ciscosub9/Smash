@@ -7,12 +7,14 @@ enum SessionItem: Identifiable {
     case play(PlaySession, Match?)
     case match(Match)
     case training(TrainingSession)
+    case gym(GymSession)
 
     var id: String {
         switch self {
         case .play(let session, _): "play-\(session.id)"
         case .match(let match): "match-\(match.id)"
         case .training(let session): "training-\(session.id)"
+        case .gym(let session): "gym-\(session.id)"
         }
     }
 
@@ -21,6 +23,7 @@ enum SessionItem: Identifiable {
         case .play(let session, _): session.date
         case .match(let match): match.date
         case .training(let session): session.date
+        case .gym(let session): session.date
         }
     }
 }
@@ -75,7 +78,8 @@ enum SessionGrouping {
     static func items(
         playSessions: [PlaySession],
         matches: [Match],
-        trainingSessions: [TrainingSession] = []
+        trainingSessions: [TrainingSession] = [],
+        gymSessions: [GymSession] = []
     ) -> [SessionItem] {
         // Index matches once instead of rescanning the whole history per
         // session. Both queries are newest-first, so candidates stay in order.
@@ -98,6 +102,7 @@ enum SessionGrouping {
         var result: [SessionItem] = paired.map { SessionItem.play($0.0, $0.1) }
         result += matches.filter { !linkedMatchIDs.contains($0.id) }.map { .match($0) }
         result += trainingSessions.map { .training($0) }
+        result += gymSessions.map { .gym($0) }
         return result.sorted { $0.date > $1.date }
     }
 }
@@ -133,11 +138,13 @@ struct SessionsView: View {
     @Query(sort: \PlaySession.date, order: .reverse) private var playSessions: [PlaySession]
     @Query(sort: \Match.date, order: .reverse) private var matches: [Match]
     @Query(sort: \TrainingSession.date, order: .reverse) private var trainingSessions: [TrainingSession]
+    @Query(sort: \GymSession.date, order: .reverse) private var gymSessions: [GymSession]
 
     @State private var searchText = ""
     @State private var showLog = false
     @State private var editingPlay: PlaySession?
     @State private var editingTraining: TrainingSession?
+    @State private var editingGym: GymSession?
     @State private var itemToDelete: SessionItem?
 
     /// Empty-state glyph follows Dynamic Type instead of staying 32pt.
@@ -167,7 +174,8 @@ struct SessionsView: View {
                 }
             }
             .navigationTitle("Sessions")
-            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Opponent, drill, notes…")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Opponent, drill, exercise, notes…")
             .overlay(alignment: .bottomTrailing) {
                 Button { showLog = true } label: {
                     AddButtonLabel()
@@ -183,6 +191,7 @@ struct SessionsView: View {
             }
             .sheet(item: $editingPlay) { PlayFormView(session: $0) }
             .sheet(item: $editingTraining) { TrainingFormView(session: $0) }
+            .sheet(item: $editingGym) { GymFormView(session: $0) }
             .alert(
                 deleteTitle,
                 isPresented: Binding(
@@ -235,6 +244,11 @@ struct SessionsView: View {
                 SessionCardLabel { TrainingSessionRow(session: session) }
             }
             .buttonStyle(.plain)
+        case .gym(let session):
+            Button { editingGym = session } label: {
+                SessionCardLabel { GymSessionRow(session: session) }
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -258,7 +272,7 @@ struct SessionsView: View {
         switch itemToDelete {
         case .match:
             return "Delete this match?"
-        case .play, .training:
+        case .play, .training, .gym:
             return "Delete this session?"
         }
     }
@@ -273,6 +287,8 @@ struct SessionsView: View {
             return "This removes the match. It can't be undone."
         case .training:
             return "This removes the session and its drills. It can't be undone."
+        case .gym:
+            return "This removes the session and its exercises. It can't be undone."
         }
     }
 
@@ -284,6 +300,7 @@ struct SessionsView: View {
                 context.delete(session)
             case .match(let match): context.delete(match)
             case .training(let session): context.delete(session)
+            case .gym(let session): context.delete(session)
             }
         }
         WidgetSnapshotRefresher.refresh(context: context)
@@ -300,7 +317,8 @@ struct SessionsView: View {
         SessionGrouping.items(
             playSessions: playSessions,
             matches: matches,
-            trainingSessions: trainingSessions
+            trainingSessions: trainingSessions,
+            gymSessions: gymSessions
         )
     }
 
@@ -312,6 +330,7 @@ struct SessionsView: View {
                 matchesPlay(session) || (match.map { matchesMatch($0) } ?? false)
             case .match(let match): matchesMatch(match)
             case .training(let session): matchesTraining(session)
+            case .gym(let session): matchesGym(session)
             }
         }
     }
@@ -344,6 +363,14 @@ struct SessionsView: View {
             || session.notes?.localizedCaseInsensitiveContains(query) == true
             || session.intensity?.label.localizedCaseInsensitiveContains(query) == true
     }
+
+    private func matchesGym(_ session: GymSession) -> Bool {
+        guard !query.isEmpty else { return true }
+        return session.focusAreas.contains(where: { $0.localizedCaseInsensitiveContains(query) })
+            || session.workoutDescription.localizedCaseInsensitiveContains(query)
+            || session.exerciseNames.contains(where: { $0.localizedCaseInsensitiveContains(query) })
+            || session.notes?.localizedCaseInsensitiveContains(query) == true
+    }
 }
 
 // MARK: - Play row
@@ -355,15 +382,20 @@ struct PlaySessionRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Label(AppFormat.duration(minutes: session.durationMinutes), systemImage: "clock")
-                    .font(.headline)
+                Label {
+                    Text(AppFormat.duration(minutes: session.durationMinutes))
+                } icon: {
+                    Image(systemName: session.discipline.symbol)
+                        .foregroundStyle(session.discipline.tint)
+                }
+                .font(.headline)
                 Spacer()
                 Text(AppFormat.dateTime(session.date))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             HStack(spacing: 8) {
-                Label(session.discipline.label, systemImage: session.discipline.symbol)
+                Text(session.discipline.label)
                 if let intensity = session.intensity {
                     Text(intensity.label)
                         .font(.caption)
@@ -373,7 +405,9 @@ struct PlaySessionRow: View {
                         .foregroundStyle(intensityTextTint)
                 }
                 Spacer()
-                if !session.opponents.isEmpty {
+                // The score summary below already names the opponent, so the
+                // name only belongs here when there is no linked match.
+                if linkedMatch == nil, !session.opponents.isEmpty {
                     Text(session.opponents.prefix(2).joined(separator: ", "))
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -394,14 +428,8 @@ struct PlaySessionRow: View {
     private func scoreSummary(for match: Match) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Me vs \(match.opponent)")
+                Text(match.matchupTitle)
                     .font(.subheadline.weight(.semibold))
-                if match.usesPartner && !match.partner.isEmpty {
-                    Text("with \(match.partner)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
                 Spacer(minLength: 8)
                 OutcomeBadge(outcome: MatchLogic.outcome(match))
             }
@@ -477,8 +505,13 @@ private struct TrainingSessionRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Label(AppFormat.duration(minutes: session.durationMinutes), systemImage: "clock")
-                    .font(.headline)
+                Label {
+                    Text(AppFormat.duration(minutes: session.durationMinutes))
+                } icon: {
+                    Image(systemName: "dumbbell")
+                        .foregroundStyle(SmashColor.training)
+                }
+                .font(.headline)
                 Spacer()
                 Text(AppFormat.dateTime(session.date))
                     .font(.caption)
@@ -547,6 +580,78 @@ private struct TrainingSessionRow: View {
         case .moderate: SmashColor.warningText
         case .hard: SmashColor.lossText
         }
+    }
+}
+
+// MARK: - Gym row
+
+private struct GymSessionRow: View {
+    let session: GymSession
+
+    var body: some View {
+        let entries = session.exerciseEntries
+
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label {
+                    Text(AppFormat.duration(minutes: session.durationMinutes))
+                } icon: {
+                    Image(systemName: "figure.strengthtraining.traditional")
+                        .foregroundStyle(SmashColor.gym)
+                }
+                .font(.headline)
+                Spacer()
+                Text(AppFormat.dateTime(session.date))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if !session.focusAreas.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(session.focusAreas, id: \.self) { focus in
+                            Text(focus)
+                                .font(.caption)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(SmashColor.gym.opacity(0.12), in: Capsule())
+                                .foregroundStyle(SmashColor.gym)
+                        }
+                    }
+                }
+            }
+            if !entries.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(entries) { exercise in
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(exercise.name)
+                                .font(.subheadline)
+                                .foregroundStyle(.primary)
+                            Spacer(minLength: 6)
+                            Text("\(exercise.sets) × \(exercise.reps)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                            if let weight = exercise.weightLabel {
+                                Text(weight)
+                                    .font(.caption)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(SmashColor.gym.opacity(0.15), in: Capsule())
+                                    .foregroundStyle(SmashColor.gym)
+                                    .monospacedDigit()
+                            }
+                        }
+                    }
+                }
+            }
+            if !session.workoutDescription.isEmpty {
+                Text(session.workoutDescription)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+        }
+        .padding(.vertical, 2)
     }
 }
 

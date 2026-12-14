@@ -7,6 +7,9 @@ struct TournamentFormView: View {
 
     @State private var name = ""
     @State private var type: TournamentType = .roundRobin
+    @State private var discipline: Discipline = .singles
+    @State private var ageGroup: AgeGroup = .open
+    @State private var tier: TournamentTier = .club
     @State private var startDate = Date.now
     @State private var hasEndDate = false
     @State private var endDate = Date.now
@@ -33,6 +36,15 @@ struct TournamentFormView: View {
                 }
 
                 Section {
+                    Picker("Game type", selection: $discipline) {
+                        ForEach(Discipline.allCases) { Text($0.label).tag($0) }
+                    }
+                    Picker("Age group", selection: $ageGroup) {
+                        ForEach(AgeGroup.allCases) { Text($0.label).tag($0) }
+                    }
+                    Picker("Tier", selection: $tier) {
+                        ForEach(TournamentTier.allCases) { Text($0.label).tag($0) }
+                    }
                     Picker("Type", selection: $type) {
                         ForEach(TournamentType.allCases) { Text($0.label).tag($0) }
                     }
@@ -123,6 +135,9 @@ struct TournamentFormView: View {
         didPopulate = true
         name = editing.name
         type = editing.type
+        discipline = editing.discipline
+        ageGroup = editing.ageGroup
+        tier = editing.tier
         // Imported records can hold reversed dates; keep the start and push a
         // bad end forward so both fit the picker's ordering.
         startDate = editing.startDate
@@ -144,6 +159,9 @@ struct TournamentFormView: View {
         if let editing {
             editing.name = trimmedName
             editing.type = type
+            editing.discipline = discipline
+            editing.ageGroup = ageGroup
+            editing.tier = tier
             editing.startDate = start
             editing.endDate = end
             editing.placement = placement
@@ -155,7 +173,10 @@ struct TournamentFormView: View {
                 startDate: start,
                 endDate: end,
                 placement: placement,
-                strategyNotes: strategyNotes.isEmpty ? nil : strategyNotes
+                strategyNotes: strategyNotes.isEmpty ? nil : strategyNotes,
+                discipline: discipline,
+                ageGroup: ageGroup,
+                tier: tier
             ))
         }
         saved = true

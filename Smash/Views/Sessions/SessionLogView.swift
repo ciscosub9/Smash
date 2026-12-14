@@ -4,11 +4,13 @@ import SwiftUI
 enum LogFlow: Identifiable, Hashable {
     case play(Discipline)
     case training
+    case gym
 
     var id: String {
         switch self {
         case .play(let discipline): "play-\(discipline.rawValue)"
         case .training: "training"
+        case .gym: "gym"
         }
     }
 }
@@ -21,29 +23,32 @@ struct SessionLogView: View {
     @State private var flow: LogFlow?
 
     private enum Choice: String, CaseIterable {
-        case singles, doubles, training
+        case singles, doubles, training, gym
 
         var label: String {
             switch self {
             case .singles: "Singles"
             case .doubles: "Doubles"
             case .training: "Training"
+            case .gym: "Gym"
             }
         }
 
         var symbol: String {
             switch self {
-            case .singles: "figure.stand"
+            case .singles: "person"
             case .doubles: "person.2"
             case .training: "dumbbell"
+            case .gym: "figure.strengthtraining.traditional"
             }
         }
 
         var tint: Color {
             switch self {
-            case .singles: .blue
-            case .doubles: .purple
+            case .singles: Discipline.singles.tint
+            case .doubles: Discipline.doubles.tint
             case .training: SmashColor.training
+            case .gym: SmashColor.gym
             }
         }
 
@@ -52,6 +57,7 @@ struct SessionLogView: View {
             case .singles: .play(.singles)
             case .doubles: .play(.doubles)
             case .training: .training
+            case .gym: .gym
             }
         }
     }
@@ -63,7 +69,10 @@ struct SessionLogView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("What are you logging?")
                             .font(.headline)
-                        HStack(spacing: 10) {
+                        LazyVGrid(
+                            columns: [GridItem(.flexible()), GridItem(.flexible())],
+                            spacing: 10
+                        ) {
                             ForEach(Choice.allCases, id: \.self) { item in
                                 Button {
                                     choice = item
@@ -95,6 +104,8 @@ struct SessionLogView: View {
                     PlayFormView(presetDiscipline: discipline, embedded: true) { dismiss() }
                 case .training:
                     TrainingFormView(embedded: true) { dismiss() }
+                case .gym:
+                    GymFormView(embedded: true) { dismiss() }
                 }
             }
         }

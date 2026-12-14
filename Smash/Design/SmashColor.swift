@@ -20,6 +20,8 @@ enum SmashColor {
 
     /// Training is consistently blue everywhere (chart, chips, form, logger tile).
     static let training = infoText
+    /// Gym is consistently orange everywhere (chart, chips, form, logger tile).
+    static let gym = warningText
 
     nonisolated static func resolved(
         _ token: Token,

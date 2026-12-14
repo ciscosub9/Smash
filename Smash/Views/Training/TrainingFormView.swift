@@ -80,62 +80,55 @@ struct TrainingFormView: View {
             }
 
             Section {
-                ForEach(drills.indices, id: \.self) { index in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Drill \(index + 1)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-
-                        Picker("Drill", selection: $drills[index].name) {
-                            Text("Choose a drill").tag("")
-                            ForEach(BadmintonDrillLibrary.presets, id: \.self) { preset in
-                                Text(preset).tag(preset)
-                            }
-                            Text("Custom…").tag(TrainingDrillEntry.customSentinel)
+                ForEach(Array(drills.enumerated()), id: \.element.id) { index, drill in
+                    Picker("Drill \(index + 1)", selection: $drills[index].name) {
+                        Text("Choose a drill").tag("")
+                        ForEach(BadmintonDrillLibrary.presets, id: \.self) { preset in
+                            Text(preset).tag(preset)
                         }
-                        .pickerStyle(.menu)
-
-                        if drills[index].name == TrainingDrillEntry.customSentinel {
-                            TextField("Drill name", text: $drills[index].customName)
-                                .textInputAutocapitalization(.words)
-                        }
-
-                        Picker("Sets done", selection: $drills[index].sets) {
-                            ForEach(1...50, id: \.self) { count in
-                                Text("\(count) sets").tag(count)
-                            }
-                        }
-                        .pickerStyle(.menu)
-
-                        Picker("Difficulty", selection: $drills[index].intensity) {
-                            Text("Not set").tag(Intensity?.none)
-                            ForEach(Intensity.allCases) { level in
-                                Text(level.label).tag(Intensity?.some(level))
-                            }
-                        }
-                        .pickerStyle(.menu)
-
+                        Text("Custom…").tag(TrainingDrillEntry.customSentinel)
+                    }
+                    .pickerStyle(.menu)
+                    .swipeActions(edge: .trailing) {
                         if drills.count > 1 {
                             Button(role: .destructive) {
-                                drills.remove(at: index)
+                                drills.removeAll { $0.id == drill.id }
                             } label: {
-                                Label("Remove drill", systemImage: "minus.circle")
+                                Label("Remove drill \(index + 1)", systemImage: "trash")
                             }
-                            .font(.subheadline)
                         }
                     }
-                    .padding(.vertical, 4)
+
+                    if drills[index].name == TrainingDrillEntry.customSentinel {
+                        TextField("Drill name", text: $drills[index].customName)
+                            .textInputAutocapitalization(.words)
+                    }
+
+                    Picker("Sets done", selection: $drills[index].sets) {
+                        ForEach(1...50, id: \.self) { count in
+                            Text("\(count)").tag(count)
+                        }
+                    }
+                    .pickerStyle(.menu)
+
+                    Picker("Difficulty", selection: $drills[index].intensity) {
+                        Text("Not set").tag(Intensity?.none)
+                        ForEach(Intensity.allCases) { level in
+                            Text(level.label).tag(Intensity?.some(level))
+                        }
+                    }
+                    .pickerStyle(.menu)
                 }
 
                 Button {
                     drills.append(TrainingDrillEntry(name: ""))
                 } label: {
-                    Label("Add more", systemImage: "plus.circle")
+                    Label("Add drill", systemImage: "plus.circle")
                 }
             } header: {
                 Text("Drills")
             } footer: {
-                Text("Every drill keeps its own sets done and difficulty. Use Add more to add the next one.")
+                Text("Each drill keeps its own sets done and difficulty. Swipe left on a drill to remove it.")
             }
 
             Section {
